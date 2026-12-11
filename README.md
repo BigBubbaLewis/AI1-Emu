@@ -63,6 +63,10 @@ Launch through Homebrew Menu in full-memory application mode on an Atmosphère-e
 
 3DS/2DS launch through a separate experimental Dekopon companion with its own menu and save behavior. The AI1 in-game menu and automatic return are not integrated there. Owner reports include slow or choppy audio. PS1 and PSP are not integrated. CPU boost is optional and off by default. Integration does not establish full-speed performance for every game.
 
+### Linux preview
+
+A Linux version for x86_64 PCs is developed in a separate repository, **[AI1-Emu-Linux](https://github.com/BigBubbaLewis/AI1-Emu-Linux)**. It plays GBA, GB, GBC, NES, SNES, Genesis, Master System and Game Gear games with the same library and in-game menu, using keyboard, mouse or controllers. Download: **[AI1 Emu 0.5.17 Linux preview](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-linux-preview)** (a pre-release, not a stable build; needs glibc 2.38 or newer and libcurl). So far it has been tested only under WSL on Windows, not on a physical Linux PC. DS, DSi, N64 and 3DS are not in the Linux build.
+
 ## Your artwork and saves
 
 Custom covers use `covers/<console>/<ROM basename>.png` or `.jpg`. Match every character in the filename, including accents and version labels. The Windows DBI artwork tool can prepare available covers from its catalog. It is unsigned and may trigger Windows warnings. Built-in Switch cover downloading is not implemented in this snapshot.
