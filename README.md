@@ -37,6 +37,8 @@ Use the complete package for a fresh installation. The standard in-app update ch
 
 The v0.5 builds described below (latest: test build 0.5.17) are on a private test channel and are not a public release yet. See [known issues](docs/KNOWN-ISSUES.md).
 
+**PC previews (0.5.17, pre-releases):** [Windows 10/11 (64-bit)](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-windows-preview) and [Linux (x86_64)](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-linux-preview) play GBA, GB, GBC, NES, SNES, Genesis, Master System and Game Gear games with the same library and in-game menu. They are developed in the [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux) and are not Switch builds or stable releases.
+
 ## Install
 
 Requires an original Switch or homebrew-enabled Switch Lite running Atmosphère, with Homebrew Menu available. Use full-memory application mode for the multi-console cores.
@@ -124,7 +126,7 @@ The v0.5.0 app and all five companion NROs compile with devkitA64 GCC 16.1.0, an
 
 ### Linux preview
 
-A Linux build plays GBA, GB, GBC (mGBA), NES (FCEUmm), SNES (Snes9x) and Genesis, Master System and Game Gear (Genesis Plus GX) games with the same library and in-game menu, using keyboard, mouse or game controllers. DS, DSi, N64 and 3DS are not in the Linux build yet. As on Switch, each emulator is a separate runner program (`source/core_runner.cpp` linked with one core), so cores with different licenses are never linked together. Package it on Linux or WSL with `sudo apt install build-essential cmake rsync libsdl2-dev libcurl4-openssl-dev` (Ubuntu) and
+A Linux build plays GBA, GB, GBC (mGBA), NES (FCEUmm), SNES (Snes9x) and Genesis, Master System and Game Gear (Genesis Plus GX) games with the same library and in-game menu, using keyboard, mouse or game controllers. DS, DSi, N64 and 3DS are not in the Linux build yet. A [Windows preview](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-windows-preview) with the same consoles is built from the AI1-Emu-Linux repository. As on Switch, each emulator is a separate runner program (`source/core_runner.cpp` linked with one core), so cores with different licenses are never linked together. Package it on Linux or WSL with `sudo apt install build-essential cmake rsync libsdl2-dev libcurl4-openssl-dev` (Ubuntu) and
 
 ```sh
 bash scripts/build-linux-desktop.sh
