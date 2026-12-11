@@ -14,6 +14,7 @@
 #include "desktop_input.h"
 #include "desktop_window.h"
 #include "desktop_text_entry.h"
+#include "desktop_folder_picker.h"
 #ifdef AI1EMU_DESKTOP_NETWORK
 #include "cover_fetch.h"
 #endif
@@ -306,6 +307,20 @@ int main(int argc, char** argv) {
    else ui.toast("Could not open that game file");
   }
 #endif
+  // A game folder from drag and drop or Settings > Library > Add a game folder: listed in
+  // game-folders.txt and scanned with its subfolders, like roms/.
+  auto addFolder = [&](const std::string& folder) {
+   std::string name = std::filesystem::u8path(folder).filename().u8string();
+   if (name.empty()) name = folder;
+   if (!addGameFolder(root, folder)) { ui.toast("\"" + name + "\" is already in your library"); return; }
+   size_t before = ui.all.size();
+   ui.setGames(scanLibrary(root));
+   size_t added = ui.all.size() > before ? ui.all.size() - before : 0;
+   if (added) ui.toast("Added \"" + name + "\": " + std::to_string(added) + (added == 1 ? " new game" : " new games"));
+   else ui.toast("Added \"" + name + "\", but no new games were found in it");
+  };
+  desktop::FolderPicker picker;
+  auto pickFolder = [&] { if (!picker.busy()) picker.open(w, "Choose a folder of games or mods"); };
   while (running) {
    SDL_Event e;
    while (SDL_PollEvent(&e)) {
@@ -314,6 +329,7 @@ int main(int argc, char** argv) {
     if (!session) {
      auto cmd = ui.handlePointer(e);
      if (cmd.type == LibraryUI::Command::Launch) startGame(cmd.path, cmd.resume);
+     if (cmd.type == LibraryUI::Command::AddFolder && !capture) pickFolder();
      if (cmd.type == LibraryUI::Command::Quit) running = false;
      if (cmd.type == LibraryUI::Command::Search) { std::string q; if (showKeyboard("Search your games", ui.query, q)) ui.setQuery(q); }
     } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.x > 1160 && e.button.y < 120) {
@@ -326,8 +342,7 @@ int main(int argc, char** argv) {
      std::string dropped = e.drop.file; SDL_free(e.drop.file); // freed even when the drop is ignored
      if (capture || session) continue;
      std::error_code ec; std::string folder = std::filesystem::is_directory(dropped, ec) ? dropped : std::filesystem::path(dropped).parent_path().string();
-     if (addGameFolder(root, folder)) { size_t before = ui.all.size(); ui.setGames(scanLibrary(root)); ui.toast("Added game folder: " + std::to_string(ui.all.size() > before ? ui.all.size() - before : 0) + " new games"); }
-     else ui.toast("That folder is already in your library");
+     addFolder(folder);
     }
     if (!capture && !session && e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F5 && !e.key.repeat) { ui.setGames(scanLibrary(root)); ui.toast("Library rescanned: " + std::to_string(ui.all.size()) + " games"); }
     if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F12) { render(); screenshot(r, "screenshots/manual-" + std::to_string(SDL_GetTicks()) + ".bmp"); }
@@ -342,9 +357,20 @@ int main(int argc, char** argv) {
    } else {
     auto cmd = ui.update(down, held);
     if (cmd.type == LibraryUI::Command::Launch) startGame(cmd.path, cmd.resume);
+    if (cmd.type == LibraryUI::Command::AddFolder && !capture) pickFolder();
     if (cmd.type == LibraryUI::Command::Quit) running = false;
     if (cmd.type == LibraryUI::Command::Search) { std::string q; if (showKeyboard("Search your games", ui.query, q)) ui.setQuery(q); }
     if (cmd.type == LibraryUI::Command::Update) ui.updateStatus = "Updates are installed from Settings on your Switch.";
+   }
+   if (!session) { // a folder picked while a game was starting waits until the library is back
+    std::string folder;
+    auto picked = picker.poll(folder);
+    if (picked == desktop::FolderPicker::Result::Picked) addFolder(folder);
+#ifdef _WIN32
+    else if (picked == desktop::FolderPicker::Result::Unavailable) ui.toast("Could not open the folder picker. You can drag a folder onto this window instead");
+#else
+    else if (picked == desktop::FolderPicker::Result::Unavailable) ui.toast("No folder picker found (install zenity). You can drag a folder onto this window instead");
+#endif
    }
 #ifdef AI1EMU_DESKTOP_NETWORK
    if (!capture && !session && frameNo >= 60) {
@@ -375,7 +401,10 @@ int main(int argc, char** argv) {
     case 14: if (after(20)) { if (!save("menu-cheats")) return 3; for (uint32_t b : {pad::B, pad::Down, pad::A}) session->update(0, b); next(); } break;
     case 15: if (after(20)) { if (!save("menu-display")) return 3; for (uint32_t b : {pad::B, pad::Up, pad::Up, pad::Up, pad::Up, pad::A, pad::Right}) session->update(0, b); next(); } break;
     case 16: if (after(20)) { if (!save("menu-load")) return 3; session->update(0, pad::B); session->update(0, pad::B); session->toast("Saved to Slot 2"); next(); } break;
-    case 17: if (after(20)) { if (!save("game-overlay")) return 3; running = false; } break;
+    case 17: if (after(20)) { if (!save("game-overlay")) return 3; session->finish(false); session.reset(); ui.reloadData(); ui.tab = LibraryUI::TabSettings; ui.section = LibraryUI::SecLibrary; ui.sectionFocus = true; ui.settingRow = 1; next(); } break;
+#ifdef RETROVERSE_WINDOWS_PREVIEW
+    case 18: if (after(25)) { if (!save("settings-library")) return 3; running = false; } break;
+#endif
     }
    }
    if (session && !session->menuOpen()) for (int i = session->framesThisLoop(); i > 0; --i) session->afterFrame();

@@ -487,7 +487,12 @@ void LibraryUI::moveGrid(uint32_t down) {
 
 int LibraryUI::settingRows() const {
  switch (section) {
- case SecLibrary: return 1;
+ case SecLibrary:
+#ifdef RETROVERSE_WINDOWS_PREVIEW
+  return 2; // sort order, and "Add a game folder" (desktop folder picker)
+#else
+  return 1;
+#endif
  case SecGameplay: return 9;
  case SecThemes: return 5;
  case SecUpdates: return 1;
@@ -526,7 +531,7 @@ void LibraryUI::moveSettings(uint32_t down) {
 void LibraryUI::adjustSetting(int d) {
  auto cycle = [d](int v, int n) { return (v + d + n) % n; };
  auto& g = settings.gameplay;
- if (section == SecLibrary) { settings.sort = cycle(settings.sort, 4); rebuild(); }
+ if (section == SecLibrary) { if (settingRow == 0) { settings.sort = cycle(settings.sort, 4); rebuild(); } }
  else if (section == SecGameplay) {
   switch (settingRow) {
   case 0: g.ffSpeed = cycle(g.ffSpeed, 4); break;
@@ -570,6 +575,7 @@ void LibraryUI::adjustSetting(int d) {
 
 void LibraryUI::activateSetting() {
  if (section == SecUpdates) { updateRequested = true; pending.type = Command::Update; pending.path = "press"; return; }
+ if (section == SecLibrary && settingRow == 1) { pending.type = Command::AddFolder; return; }
  adjustSetting(1);
 }
 
@@ -1089,6 +1095,7 @@ void LibraryUI::drawSettings() {
  if (!sectionFocus) { hints = {{"A", "Open"}, {"B", "Back"}}; bits = {pad::A, pad::B}; }
  else if (section == SecControls) { hints = {{"B", "Back"}}; bits = {pad::B}; }
  else if (section == SecUpdates) { hints = {{"A", updateButton}, {"B", "Back"}}; bits = {pad::A, pad::B}; }
+ else if (section == SecLibrary && settingRow == 1) { hints = {{"A", "Choose folder"}, {"B", "Back"}}; bits = {pad::A, pad::B}; }
  else if (section == SecThemes) { hints = {{"A", "Change"}, {"X", "Save my theme"}, {"B", "Back"}}; bits = {pad::A, pad::X, pad::B}; }
  else { hints = {{"A", "Change"}, {"B", "Back"}}; bits = {pad::A, pad::B}; }
  drawFooter(hints, bits);
@@ -1108,6 +1115,9 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
  if (section == SecLibrary) {
   sub = "How your games are listed.";
   rows.push_back({"Sort order", "Used on Home and in the Library", 0, {"Recent", "A\xE2\x80\x93Z", "Z\xE2\x80\x93" "A", "Most played"}, settings.sort});
+#ifdef RETROVERSE_WINDOWS_PREVIEW
+  rows.push_back({"Add a game folder", "Pick a folder of games or mods. Games in its subfolders are found too", 2, {}, 0});
+#endif
  } else if (section == SecGameplay) {
   sub = "Defaults for every game. Change one game from its in-game menu.";
   rows.push_back({"Fast forward speed", "Right stick button (R3) while playing", 0, {"1.5\xC3\x97", "2\xC3\x97", "3\xC3\x97", "4\xC3\x97"}, g.ffSpeed});
@@ -1152,6 +1162,13 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
     adjustSetting(1);
    }
   });
+  else if (d.kind == 2) {
+   int bw = 190, bh = 40, bx = x + w - 12 - bw, by = ry + (rh - bh) / 2;
+   p.round(bx, by, bw, bh, p.radius(10), t.acc);
+   p.icon(Icon::Folder, bx + 26, by + bh / 2, 18, t.accText);
+   p.text("Choose folder", bx + 44, by + 10, 15, t.accText, ui::Bold, bw - 52);
+   onHit(x, ry, w, rh, [this, index] { sectionFocus = true; settingRow = index; activateSetting(); });
+  }
   else { toggle(x + w - 76, ry + (rh - 32) / 2, d.value != 0); onHit(x, ry, w, rh, [this, index] { sectionFocus = true; settingRow = index; adjustSetting(1); }); }
   ry += rh + gap;
  }
@@ -1161,7 +1178,11 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
   p.round(x, iy, w, 170, p.radius(12), t.surf);
   p.icon(Icon::Folder, x + 36, iy + 38, 26, t.acc);
   p.text("Adding games", x + 64, iy + 26, 17, t.text, ui::Bold, w - 90);
+#ifdef RETROVERSE_WINDOWS_PREVIEW
+  p.paragraph("Put your own game files in the roms/<console>/ folders of your AI1 Emu data folder, for example roms/gba/, or choose any folder of games or mods above. Dragging a folder onto this window adds it too. Box art downloads when you are online.", x + 64, iy + 54, 15, t.muted, w - 100, 22, 5);
+#else
   p.paragraph("Copy your own game files into /switch/ai1emu/roms/<console>/ on the SD card, for example roms/gba/. Covers go in covers/<console>/ with the same name as the game file, or use the AI1 Emu artwork tool on a PC.", x + 64, iy + 54, 15, t.muted, w - 100, 22, 5);
+#endif
   p.text(std::to_string(all.size()) + " games found \xC2\xB7 " + std::to_string(consoles.size()) + " consoles", x + 64, iy + 136, 14, t.muted, ui::Bold, w - 100);
  }
  if (section == SecUpdates) {
@@ -1629,8 +1650,8 @@ void LibraryUI::drawAbout(int x, int y, int w, int h) {
 #ifdef RETROVERSE_WINDOWS_PREVIEW
  {
   size_t extra = extraGameFolders(root).size();
-  std::string more = "Drag a game folder onto this window to add it (F5 rescans)";
-  if (extra) more = std::to_string(extra) + (extra == 1 ? " extra game folder" : " extra game folders") + " in game-folders.txt. Drag another onto this window to add it";
+  std::string more = "Add a game folder in Settings \xE2\x80\xBA Library, or drag one onto this window (F5 rescans)";
+  if (extra) more = std::to_string(extra) + (extra == 1 ? " extra game folder" : " extra game folders") + " in game-folders.txt. Add more in Settings \xE2\x80\xBA Library or by dragging one onto this window";
   p.text(more, sx + 24, y + h - 54, 12, t.muted, ui::Medium, sw - 48);
  }
 #endif

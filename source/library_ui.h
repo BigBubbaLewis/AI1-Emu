@@ -22,7 +22,7 @@ struct LibraryUI {
  static constexpr int tabCount = 3;
  enum Section { SecLibrary, SecGameplay, SecControls, SecThemes, SecUpdates, SecMap, SecAbout, SectionCount };
  struct Command {
-  enum Type { None, Launch, Quit, Search, Update } type = None;
+  enum Type { None, Launch, Quit, Search, Update, AddFolder } type = None;
   std::string path;
   bool resume = false;
  };
