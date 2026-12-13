@@ -37,7 +37,7 @@ Use the complete package for a fresh installation. The standard in-app update ch
 
 The v0.5 builds described below (latest: test build 0.5.17) are on a private test channel and are not a public release yet. See [known issues](docs/KNOWN-ISSUES.md).
 
-**PC previews (0.5.17, pre-releases):** [Windows 10/11 (64-bit)](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-windows-preview.5) and [Linux (x86_64)](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-linux-preview.4) play GBA, GB, GBC, NES, SNES, Genesis, Master System, Game Gear, Sega CD, PlayStation and DS games with the same library and in-game menu, and open 3DS games in a bundled copy of the Azahar emulator. Sega CD and PlayStation are only checked with test programs; DS and 3DS are new, with scripted checks on one Windows PC and DS below full speed in a Linux test under WSL (no hands-on play yet). They are developed in the [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux) and are not Switch builds or stable releases.
+**PC previews (0.5.17, pre-releases):** [Windows 10/11 (64-bit)](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-windows-preview.6) and [Linux (x86_64)](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-linux-preview.5) play GBA, GB, GBC, NES, SNES, Genesis, Master System, Game Gear, Sega CD, PlayStation, DS and N64 games with the same library and in-game menu, and open 3DS games in a bundled copy of the Azahar emulator. Sega CD and PlayStation are only checked with test programs; DS, 3DS and N64 are new, with scripted checks on one Windows PC (three N64 games held 60 fps there) and DS and N64 below full speed in Linux tests under WSL (no hands-on play yet). They are developed in the [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux) and are not Switch builds or stable releases.
 
 ## Install
 
@@ -78,7 +78,7 @@ These systems have emulator integrations. Compatibility and speed depend on the 
 | Master System / Game Gear | Genesis Plus GX | `.sms`, `.gg` | Cartridge systems |
 | Nintendo DS | melonDS | `.nds` | Owner-reported gameplay, game-specific audio/performance issues remain |
 | Nintendo DSi | melonDS | `.dsi`, DSi-only `.nds` | Experimental, own firmware/NAND required, states unsupported |
-| Nintendo 64 | Mupen64Plus-Next | `.z64`, `.v64`, `.n64` | Experimental, hardware performance unverified |
+| Nintendo 64 (Switch, PC previews) | Mupen64Plus-Next | `.z64`, `.v64`, `.n64` | Experimental, Switch hardware performance unverified. On PC: OpenGL 3.3, arrows = analog stick, I J K L = C buttons |
 | Nintendo 3DS (test build 0.5.2+) | Dekopon v3.0.0-RC1 (unmodified release) | decrypted `.3ds`, `.cci`, `.cxi`, `.zcci`, `.zcxi` | Experimental, owner-reported gameplay; uses Dekopon's own menu and returns to Homebrew Menu on quit. Games in `/switch/dekopon/roms/` are listed too |
 
 PS1 and PSP remain research topics. See [system documentation](docs/V0.3-SUPPORT.md), [N64 notes](docs/V0.3.3-N64.md) and [v0.4.0 validation](docs/V0.4.0-INTEGRATION.md) for firmware and integration details. Earlier version notes are historical records.
@@ -126,7 +126,7 @@ The v0.5.0 app and all five companion NROs compile with devkitA64 GCC 16.1.0, an
 
 ### Linux preview
 
-A Linux build plays GBA, GB, GBC (mGBA), NES (FCEUmm), SNES (Snes9x) and Genesis, Master System and Game Gear (Genesis Plus GX) games with the same library and in-game menu, using keyboard, mouse or game controllers. Sega CD, PlayStation and DS also play, and 3DS games open in a bundled Azahar; DSi and N64 are not in the Linux build yet. A [Windows preview](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-windows-preview.5) with the same consoles is built from the AI1-Emu-Linux repository. As on Switch, each emulator is a separate runner program (`source/core_runner.cpp` linked with one core), so cores with different licenses are never linked together. Package it on Linux or WSL with `sudo apt install build-essential cmake rsync libsdl2-dev libcurl4-openssl-dev` (Ubuntu) and
+A Linux build plays GBA, GB, GBC (mGBA), NES (FCEUmm), SNES (Snes9x) and Genesis, Master System and Game Gear (Genesis Plus GX) games with the same library and in-game menu, using keyboard, mouse or game controllers. Sega CD, PlayStation, DS and N64 also play, and 3DS games open in a bundled Azahar; DSi is not in the Linux build. A [Windows preview](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-windows-preview.6) with the same consoles is built from the AI1-Emu-Linux repository. As on Switch, each emulator is a separate runner program (`source/core_runner.cpp` linked with one core), so cores with different licenses are never linked together. Package it on Linux or WSL with `sudo apt install build-essential cmake rsync libsdl2-dev libcurl4-openssl-dev` (Ubuntu) and
 
 ```sh
 bash scripts/build-linux-desktop.sh
