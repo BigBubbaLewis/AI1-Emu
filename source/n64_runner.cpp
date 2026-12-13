@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT - AI1 Emu contributors, 2026.
 // Dedicated hardware-rendered N64 runner; existing software core runner is unchanged.
+// Built a second time with AI1_PSP defined, it is the PSP runner (PPSSPP): same OpenGL
+// presentation, menu and save states, with PSP buttons, options and folders.
 #ifdef __SWITCH__
 #include <switch.h>
 #else
@@ -27,12 +29,25 @@
 #include <cstring>
 #include <ctime>
 #include <cmath>
+#ifdef AI1_PSP
+#define CORE_NAME "PSP"
+#define CORE_SAVES "psp"
+#else
+#define CORE_NAME "N64"
+#define CORE_SAVES "n64"
+#endif
 extern "C" int ai1_n64_prepare_jit(void);
 extern "C" void ai1_n64_release_jit(void);
 #ifndef __SWITCH__
 // On PC the recompiler allocates its own executable memory.
 extern "C" int ai1_n64_prepare_jit(void){return 1;}
 extern "C" void ai1_n64_release_jit(void){}
+#ifdef AI1_PSP
+// PSP on a keyboard: the arrows stay the D-pad and I J K L tilt the analog stick fully.
+static void keyboardSticks(uint64_t&,HidAnalogStickState* s){const Uint8* k=SDL_GetKeyboardState(nullptr);
+ auto axis=[&](SDL_Scancode neg,SDL_Scancode pos){return (k[pos]?32767:0)-(k[neg]?32767:0);};
+ int x=axis(SDL_SCANCODE_J,SDL_SCANCODE_L),y=axis(SDL_SCANCODE_K,SDL_SCANCODE_I);if(x||y)s[0]={x,y};}
+#else
 // A keyboard has no sticks: arrows tilt the analog stick fully and I J K L are the C buttons
 // (the right stick), so the arrows do not also press the N64 D-pad.
 static void keyboardSticks(uint64_t& buttons,HidAnalogStickState* s){const Uint8* k=SDL_GetKeyboardState(nullptr);
@@ -41,6 +56,7 @@ static void keyboardSticks(uint64_t& buttons,HidAnalogStickState* s){const Uint8
  if(lx||ly){s[0]={lx,ly};}if(cx||cy){s[1]={cx,cy};}
  uint64_t arrows=0;if(k[SDL_SCANCODE_UP])arrows|=HidNpadButton_Up;if(k[SDL_SCANCODE_DOWN])arrows|=HidNpadButton_Down;if(k[SDL_SCANCODE_LEFT])arrows|=HidNpadButton_Left;if(k[SDL_SCANCODE_RIGHT])arrows|=HidNpadButton_Right;
  buttons&=~arrows;}
+#endif
 #endif
 namespace fs=std::filesystem;
 static N64Video graphics;static retro_hw_render_callback hardware{};static bool jit=false;static SDL_AudioDeviceID audio;static PadState padState,abortPad;
@@ -81,6 +97,12 @@ static bool environment(unsigned command,void* data){switch(command){
  case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:definitions2(static_cast<retro_core_options_v2_intl*>(data)->us->definitions);return true;
  case RETRO_ENVIRONMENT_SET_VARIABLES:{auto* v=static_cast<retro_variable*>(data);for(;v&&v->key;++v){std::string value=v->value?v->value:"";auto at=value.find(';');if(at!=std::string::npos){value=value.substr(at+1);while(!value.empty()&&value.front()==' ')value.erase(0,1);options[v->key]=value.substr(0,value.find('|'));}}return true;}
  case RETRO_ENVIRONMENT_GET_VARIABLE:{auto* v=static_cast<retro_variable*>(data);const char* fixed=nullptr;
+#ifdef AI1_PSP
+  if(!strcmp(v->key,"ppsspp_cpu_core"))fixed=jit?"JIT":"IR JIT";
+  else if(!strcmp(v->key,"ppsspp_backend"))fixed="opengl";
+  else if(!strcmp(v->key,"ppsspp_button_preference"))fixed="Cross";
+  else
+#endif
   if(!strcmp(v->key,"mupen64plus-cpucore"))fixed=jit?"dynamic_recompiler":"cached_interpreter";
   else if(!strcmp(v->key,"mupen64plus-rdp-plugin"))fixed="gliden64";
   else if(!strcmp(v->key,"mupen64plus-rsp-plugin"))fixed="hle";
@@ -100,13 +122,19 @@ static bool environment(unsigned command,void* data){switch(command){
  case RETRO_ENVIRONMENT_SHUTDOWN:quit=true;return true;
  default:return false;
 }}
-static void video(const void* data,unsigned w,unsigned h,size_t){if((data==RETRO_HW_FRAME_BUFFER_VALID||!data)&&w&&h){if(!graphics.present(w,h,hardware.bottom_left_origin,float(aspect>0?aspect:4.0/3.0))){abortError="Unsupported N64 framebuffer size.";quit=true;}}}
+static void video(const void* data,unsigned w,unsigned h,size_t){if((data==RETRO_HW_FRAME_BUFFER_VALID||!data)&&w&&h){if(!graphics.present(w,h,hardware.bottom_left_origin,float(aspect>0?aspect:4.0/3.0))){abortError="Unsupported " CORE_NAME " framebuffer size.";quit=true;}}}
 static size_t samples(const int16_t* data,size_t n){float gain=session?session->audioScale():1.f;if(audio&&gain>0){if(SDL_GetQueuedAudioSize(audio)>96000)SDL_ClearQueuedAudio(audio);if(gain<.999f){audioScratch.assign(data,data+n*2);for(auto& s:audioScratch)s=int16_t(s*gain);SDL_QueueAudio(audio,audioScratch.data(),Uint32(n*4));}else SDL_QueueAudio(audio,data,Uint32(n*4));}return n;}
 static void sample(int16_t a,int16_t b){int16_t v[]={a,b};samples(v,1);}
 static int16_t input(unsigned port,unsigned device,unsigned index,unsigned id){if(port||(session&&session->menuOpen()))return 0;
  if(device==RETRO_DEVICE_ANALOG&&index<2){int v=id==RETRO_DEVICE_ID_ANALOG_X?sticks[index].x:-sticks[index].y;return int16_t(std::clamp(v,-32767,32767));}
  if(device!=RETRO_DEVICE_JOYPAD)return 0;
- uint64_t key=0;switch(id){case RETRO_DEVICE_ID_JOYPAD_B:key=HidNpadButton_A;break;case RETRO_DEVICE_ID_JOYPAD_Y:key=HidNpadButton_B;break;case RETRO_DEVICE_ID_JOYPAD_START:key=HidNpadButton_Plus;break;case RETRO_DEVICE_ID_JOYPAD_UP:key=HidNpadButton_Up;break;case RETRO_DEVICE_ID_JOYPAD_DOWN:key=HidNpadButton_Down;break;case RETRO_DEVICE_ID_JOYPAD_LEFT:key=HidNpadButton_Left;break;case RETRO_DEVICE_ID_JOYPAD_RIGHT:key=HidNpadButton_Right;break;case RETRO_DEVICE_ID_JOYPAD_L:key=HidNpadButton_L;break;case RETRO_DEVICE_ID_JOYPAD_R:key=HidNpadButton_R;break;case RETRO_DEVICE_ID_JOYPAD_L2:if(!(held&HidNpadButton_Minus))key=HidNpadButton_ZL;break;}return key&&(gameHeld&key)?1:0;}
+ uint64_t key=0;switch(id){
+#ifdef AI1_PSP
+ case RETRO_DEVICE_ID_JOYPAD_B:key=HidNpadButton_B;break;case RETRO_DEVICE_ID_JOYPAD_A:key=HidNpadButton_A;break;case RETRO_DEVICE_ID_JOYPAD_Y:key=HidNpadButton_Y;break;case RETRO_DEVICE_ID_JOYPAD_X:key=HidNpadButton_X;break;case RETRO_DEVICE_ID_JOYPAD_SELECT:key=HidNpadButton_Minus;break;
+#else
+ case RETRO_DEVICE_ID_JOYPAD_B:key=HidNpadButton_A;break;case RETRO_DEVICE_ID_JOYPAD_Y:key=HidNpadButton_B;break;
+#endif
+ case RETRO_DEVICE_ID_JOYPAD_START:key=HidNpadButton_Plus;break;case RETRO_DEVICE_ID_JOYPAD_UP:key=HidNpadButton_Up;break;case RETRO_DEVICE_ID_JOYPAD_DOWN:key=HidNpadButton_Down;break;case RETRO_DEVICE_ID_JOYPAD_LEFT:key=HidNpadButton_Left;break;case RETRO_DEVICE_ID_JOYPAD_RIGHT:key=HidNpadButton_Right;break;case RETRO_DEVICE_ID_JOYPAD_L:key=HidNpadButton_L;break;case RETRO_DEVICE_ID_JOYPAD_R:key=HidNpadButton_R;break;case RETRO_DEVICE_ID_JOYPAD_L2:if(!(held&HidNpadButton_Minus))key=HidNpadButton_ZL;break;}return key&&(gameHeld&key)?1:0;}
 static std::vector<char> read(const std::string& p){std::ifstream f(p,std::ios::binary|std::ios::ate);if(!f)return {};auto n=f.tellg();if(n<=0||n>64LL*1024*1024)return {};std::vector<char> out(static_cast<size_t>(n));f.seekg(0);f.read(out.data(),out.size());return f?std::move(out):std::vector<char>{};}
 static std::vector<char> readRom(const std::string& p){
  std::ifstream f(p,std::ios::binary|std::ios::ate);if(!f){abortError="ROM could not be opened.";return {};}
@@ -122,30 +150,54 @@ static void returnToLibrary(const std::string& message){if(!message.empty()){std
 int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=argv[2];platform=static_cast<Platform>(std::atoi(argv[3]));bool resume=argc>4&&std::string(argv[4])=="resume";std::string cover=argc>5?argv[5]:"";prefix=gameSavePrefix(root,game);systemDir=root+"system/"+platformInfo(platform).slug;
  // The core exposes cartridge SRAM and controller pak bytes together.
  // gameSavePrefix isolates them by console and relative ROM path.
- saveDir=root+"saves/n64";
+ saveDir=root+"saves/" CORE_SAVES;
+#ifdef AI1_PSP
+ // PPSSPP keeps its memory stick (PSP/SAVEDATA) in the save folder. Its own files (fonts,
+ // compatibility list) ship beside the app in ppsspp/PPSSPP; on Switch in system/psp/PPSSPP.
+ saveDir+="/";
+#ifndef __SWITCH__
+ if(char* base=SDL_GetBasePath()){systemDir=(fs::path(base)/".."/"ppsspp").lexically_normal().string();SDL_free(base);}
+#endif
+#endif
  fs::create_directories(saveDir);fs::create_directories(systemDir);fs::create_directories(fs::path(prefix).parent_path());
- fs::create_directories(root+"logs");logPath=root+"logs/core-"+platformInfo(platform).slug+".log";{std::ofstream log(logPath);log<<"AI1 Emu N64 core launch\nPlatform: "<<platformInfo(platform).slug<<"\nROM: "<<game<<"\nData root: "<<root<<"\nApplet type: "<<int(appletGetAppletType())<<"\n";}
+ fs::create_directories(root+"logs");logPath=root+"logs/core-"+platformInfo(platform).slug+".log";{std::ofstream log(logPath);log<<"AI1 Emu " CORE_NAME " core launch\nPlatform: "<<platformInfo(platform).slug<<"\nROM: "<<game<<"\nData root: "<<root<<"\nApplet type: "<<int(appletGetAppletType())<<"\n";}
 #ifndef __SWITCH__
  desktop::stickAsDpad()=false;
 #endif
  padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&padState);padInitializeDefault(&abortPad);hidInitializeTouchScreen();
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO)!=0){returnToLibrary("Core could not initialize SDL.");return 1;}
- std::string glError;if(!graphics.open(false,glError)){returnToLibrary("N64 OpenGL initialization failed: "+glError);SDL_Quit();return 1;}
+ std::string glError;
+#ifdef AI1_PSP
+ graphics.title="AI1 Emu - PSP";
+#endif
+ if(!graphics.open(
+#ifdef AI1_PSP
+  true
+#else
+  false
+#endif
+  ,glError)){returnToLibrary(CORE_NAME " OpenGL initialization failed: "+glError);SDL_Quit();return 1;}
  logMessage(RETRO_LOG_INFO,"OpenGL: %s\n",graphics.version());
  if(R_FAILED(romfsInit()))logMessage(RETRO_LOG_WARN,"No RomFS: the menu uses the fallback font\n");jit=ai1_n64_prepare_jit()!=0;logMessage(RETRO_LOG_INFO,"CPU: %s\n",jit?"dynamic recompiler":"cached interpreter (loader denied JIT)");
  phase("INITIALIZING CORE");
  retro_set_environment(environment);retro_set_video_refresh(video);retro_set_audio_sample(sample);retro_set_audio_sample_batch(samples);retro_set_input_poll([]{});retro_set_input_state(input);retro_init();retro_set_controller_port_device(0,RETRO_DEVICE_JOYPAD);
  retro_system_info coreInfo{};retro_get_system_info(&coreInfo);std::vector<char> rom;phase("READING ROM");if(!coreInfo.need_fullpath)rom=readRom(game);retro_game_info info{game.c_str(),rom.empty()?nullptr:rom.data(),rom.size(),nullptr};
  phase("LOADING GAME");bool loaded=false;try{loaded=!quit&&abortError.empty()&&(coreInfo.need_fullpath||!rom.empty())&&retro_load_game(&info);}catch(const std::bad_alloc&){abortError="Not enough memory to load this game. Use full-memory application mode.";}catch(const std::exception& e){abortError="Core startup failed. See its log.";logMessage(RETRO_LOG_ERROR,"Exception: %s\n",e.what());}std::string failure;
- if(loaded){if(!hardware.context_reset){abortError="N64 core did not request hardware rendering.";retro_unload_game();loaded=false;}else hardware.context_reset();}
- if(loaded){auto ram=read(newestSave(prefix+".sav"));bool saveCompatible=!fs::exists(prefix+".sav")||(!ram.empty()&&ram.size()==retro_get_memory_size(RETRO_MEMORY_SAVE_RAM));if(!saveCompatible)failure="Existing N64 save has an incompatible size; preserved without overwriting.";size_t n=retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);void* data=retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);if(data&&!ram.empty()&&ram.size()==n)memcpy(data,ram.data(),ram.size());retro_system_av_info av{};retro_get_system_av_info(&av);aspect=av.geometry.aspect_ratio;fps=av.timing.fps>1?av.timing.fps:60;SDL_AudioSpec audioSpec{};audioSpec.freq=int(av.timing.sample_rate);audioSpec.format=AUDIO_S16SYS;audioSpec.channels=2;audioSpec.samples=1024;audio=SDL_OpenAudioDevice(nullptr,0,&audioSpec,nullptr,0);if(audio)SDL_PauseAudioDevice(audio,0);else {failure="N64 audio output could not be opened. See logs/core-n64.log.";logMessage(RETRO_LOG_ERROR,"SDL audio: %s\n",SDL_GetError());}
+ if(loaded){if(!hardware.context_reset){abortError=CORE_NAME " core did not request hardware rendering.";retro_unload_game();loaded=false;}else hardware.context_reset();}
+ if(loaded){auto ram=read(newestSave(prefix+".sav"));bool saveCompatible=!fs::exists(prefix+".sav")||(!ram.empty()&&ram.size()==retro_get_memory_size(RETRO_MEMORY_SAVE_RAM));if(!saveCompatible)failure="Existing " CORE_NAME " save has an incompatible size; preserved without overwriting.";size_t n=retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);void* data=retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);if(data&&!ram.empty()&&ram.size()==n)memcpy(data,ram.data(),ram.size());retro_system_av_info av{};retro_get_system_av_info(&av);aspect=av.geometry.aspect_ratio;fps=av.timing.fps>1?av.timing.fps:60;SDL_AudioSpec audioSpec{};audioSpec.freq=int(av.timing.sample_rate);audioSpec.format=AUDIO_S16SYS;audioSpec.channels=2;audioSpec.samples=1024;audio=SDL_OpenAudioDevice(nullptr,0,&audioSpec,nullptr,0);if(audio)SDL_PauseAudioDevice(audio,0);else {failure=CORE_NAME " audio output could not be opened. See logs/core-" CORE_SAVES ".log.";logMessage(RETRO_LOG_ERROR,"SDL audio: %s\n",SDL_GetError());}
  auto persist=[&]{size_t size=retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);void* ptr=retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);if(saveCompatible&&ptr&&size&&!write(prefix+".sav",ptr,size))failure="Game save write failed. Check free SD space.";};
   CoreHooks hooks;hooks.serializeSize=[]{return retro_serialize_size();};hooks.serialize=[](void* d,size_t s){return retro_serialize(d,s);};hooks.unserialize=[](const void* d,size_t s){return retro_unserialize(d,s);};hooks.reset=[]{retro_reset();};hooks.cheatReset=[]{retro_cheat_reset();};hooks.cheatSet=[](unsigned i,bool on,const char* c){retro_cheat_set(i,on,c);};
  // While the menu is open the GL framebuffer shows the menu, so pictures come from a copy taken when it opened.
  std::vector<Uint32> pausedFrame;int pausedW=0,pausedH=0;
  hooks.grabFrame=[&](std::vector<Uint32>& argb,int& w,int& h){if(session&&session->menuOpen()){if(pausedFrame.empty())return false;argb=pausedFrame;w=pausedW;h=pausedH;return true;}return graphics.grab(argb,w,h);};
  // Named for the Controls page by the Switch button that plays them (ids as in GameSession).
- static CpuBoost boost;SessionOptions opt;opt.n64=true;opt.gameButtons={{8,"A"},{0,"B"},{10,"L"},{11,"R"},{12,"Z"},{3,"Start"}};opt.rewind=false;opt.looks=false;opt.setBoost=[](bool on){boost.set(on);};
+ static CpuBoost boost;SessionOptions opt;
+#ifdef AI1_PSP
+ opt.psp=true;opt.gameButtons={{4,"Up"},{0,"Cross"},{8,"Circle"},{1,"Square"},{9,"Triangle"},{10,"L"},{11,"R"},{3,"Start"},{2,"Select"}};
+#else
+ opt.n64=true;opt.gameButtons={{8,"A"},{0,"B"},{10,"L"},{11,"R"},{12,"Z"},{3,"Start"}};
+#endif
+ opt.rewind=false;opt.looks=false;opt.setBoost=[](bool on){boost.set(on);};
  GameSession menu(graphics.overlayRenderer(),root,game,platform,prefix,cover,hooks,opt);session=&menu;running=true;
  graphics.stretch=menu.gameplay().screen==2;
  if(resume)menu.loadSlot(0,true);
@@ -175,8 +227,17 @@ int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=
     else{std::vector<Uint32> px;int w=0,h=0;if(graphics.grab(px,w,h)){if(SDL_Surface* s=SDL_CreateRGBSurfaceWithFormatFrom(px.data(),w,h,32,w*4,SDL_PIXELFORMAT_ARGB8888)){SDL_SaveBMP(s,out.c_str());SDL_FreeSurface(s);}}}
     double wall=clockNow()-firstFrameAt;logMessage(RETRO_LOG_INFO,"Test frames done: %u, audio device: %s\nTiming: retro_run ms mean %.2f, max %.1f, %u over 16.7 ms; %.1f frames per second over %.1f s (game %.2f fps); gaps over 25 ms: %u, longest %.1f ms\n",frames,audio?"open":"none",runSeconds*1000/frames,runMax*1000,runSlow,frames/wall,wall,fps,gapsLate,presentGapMax*1000);quit=true;}}
 #endif
- }menu.finish(true);boost.set(false);session=nullptr;running=false;if(pausedTexture)SDL_DestroyTexture(pausedTexture);persist();retro_unload_game();}else if(!quit)failure="Game could not be loaded. Check firmware and logs/core-"+std::string(platformInfo(platform).slug)+".log";
+ }menu.finish(true);boost.set(false);session=nullptr;running=false;if(pausedTexture)SDL_DestroyTexture(pausedTexture);persist();
+ // As RetroArch does: the core lets go of its OpenGL objects before the game unloads
+ // (PPSSPP deletes its graphics context in retro_unload_game).
+ if(hardware.context_destroy)hardware.context_destroy();hardware.context_destroy=nullptr;retro_unload_game();logMessage(RETRO_LOG_INFO,"Game unloaded\n");}else if(!quit)failure="Game could not be loaded. Check firmware and logs/core-"+std::string(platformInfo(platform).slug)+".log";
  if(!abortError.empty())failure=abortError;logMessage(RETRO_LOG_INFO,"Exiting core: %s\n",failure.c_str());
- if(hardware.context_destroy)hardware.context_destroy();retro_deinit();ai1_n64_release_jit();if(audio)SDL_CloseAudioDevice(audio);graphics.close();SDL_Quit();romfsExit();returnToLibrary(failure);return loaded?0:1;
+ if(hardware.context_destroy)hardware.context_destroy();retro_deinit();logMessage(RETRO_LOG_INFO,"Core closed\n");ai1_n64_release_jit();if(audio)SDL_CloseAudioDevice(audio);graphics.close();SDL_Quit();romfsExit();returnToLibrary(failure);
+#if defined(AI1_PSP)&&!defined(__SWITCH__)
+ // Everything is saved and closed by now. PPSSPP leaves global thread objects behind whose
+ // destructors abort the process at exit, so the PSP runner ends here without running them.
+ fflush(nullptr);_Exit(loaded?0:1);
+#endif
+ return loaded?0:1;
 }
 

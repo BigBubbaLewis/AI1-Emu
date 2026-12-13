@@ -31,6 +31,7 @@ struct CoreHooks {
 struct SessionOptions {
  bool states = true, rewind = true, cheats = true, screenModes = true, looks = true;
  bool dualScreen = false, n64 = false;
+ bool psp = false; // PSP (PPSSPP): OpenGL picture like N64, one analog stick
  bool hotkeys = true; // stick-click fast forward / rewind (off for DS: sticks drive the touch cursor)
  bool triggerButtons = false; // ZL/ZR are game buttons (PS1 L2/R2): quick save/load need Minus held, as on N64
  std::vector<std::pair<unsigned, std::string>> gameButtons; // console button names from the emulator (input_descriptors.h)

@@ -7,7 +7,7 @@ bool N64Video::open(bool coreProfile,std::string& error){
  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,coreProfile?SDL_GL_CONTEXT_PROFILE_CORE:SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3);
  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,1);SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE,8);
- window=SDL_CreateWindow("AI1 Emu - Nintendo 64",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1280,720,SDL_WINDOW_OPENGL|SDL_WINDOW_SHOWN
+ window=SDL_CreateWindow(title.c_str(),SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1280,720,SDL_WINDOW_OPENGL|SDL_WINDOW_SHOWN
 #ifndef __SWITCH__
   |SDL_WINDOW_RESIZABLE
 #endif
@@ -22,7 +22,7 @@ bool N64Video::open(bool coreProfile,std::string& error){
  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
  FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,0);
  GenRenderbuffers(1,&depth);BindRenderbuffer(GL_RENDERBUFFER,depth);RenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,width,height);FramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_STENCIL_ATTACHMENT,GL_RENDERBUFFER,depth);
- if(CheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){error="Nintendo 64 framebuffer is incomplete";close();return false;}
+ if(CheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE){error="Game framebuffer is incomplete";close();return false;}
  statusSurface=SDL_CreateRGBSurfaceWithFormat(0,1280,720,32,SDL_PIXELFORMAT_ARGB8888);if(statusSurface)statusRenderer=SDL_CreateSoftwareRenderer(statusSurface);
  if(!statusRenderer){error=SDL_GetError();close();return false;}glBindTexture(GL_TEXTURE_2D,0);BindRenderbuffer(GL_RENDERBUFFER,0);return true;
 }

@@ -19,7 +19,13 @@ const std::vector<PlatformInfo>& platforms(){static const std::vector<PlatformIn
  {Platform::GBA,"gba","Game Boy Advance","GBA",""},{Platform::GB,"gb","Game Boy","GB",""},{Platform::GBC,"gbc","Game Boy Color","GBC",""},
  {Platform::NES,"nes","Nintendo Entertainment System","NES","fceumm.nro"},{Platform::SNES,"snes","Super Nintendo","SNES","snes9x.nro"},
  {Platform::Genesis,"genesis","Sega Genesis / Mega Drive","Genesis","genesis-plus-gx.nro"},{Platform::MasterSystem,"sms","Sega Master System","SMS","genesis-plus-gx.nro"},{Platform::GameGear,"gg","Sega Game Gear","GG","genesis-plus-gx.nro"},{Platform::SegaCD,"segacd","Sega CD / Mega-CD","Sega CD","genesis-plus-gx.nro"},{Platform::PS1,"ps1","Sony PlayStation","PS1","pcsx-rearmed.nro"},
- {Platform::DS,"nds","Nintendo DS","DS","melonds.nro"},{Platform::DSi,"dsi","Nintendo DSi (experimental)","DSi","melonds.nro"},{Platform::N64,"n64","Nintendo 64 (experimental)","N64","mupen64plus-next.nro"},{Platform::N3DS,"3ds","Nintendo 3DS (experimental)","3DS","dekopon.nro"}};return entries;}
+ {Platform::DS,"nds","Nintendo DS","DS","melonds.nro"},{Platform::DSi,"dsi","Nintendo DSi (experimental)","DSi","melonds.nro"},{Platform::N64,"n64","Nintendo 64 (experimental)","N64","mupen64plus-next.nro"},{Platform::N3DS,"3ds","Nintendo 3DS (experimental)","3DS","dekopon.nro"}
+#ifndef __SWITCH__
+ // PC only for now: PSP (PPSSPP, not built for Switch yet); GameCube, Wii and PS2 open in
+ // their own emulator apps (Dolphin, PCSX2), bundled beside AI1 Emu.
+ ,{Platform::PSP,"psp","Sony PSP (experimental)","PSP","ppsspp.nro"},{Platform::GameCube,"gc","Nintendo GameCube","GameCube",""},{Platform::Wii,"wii","Nintendo Wii","Wii",""},{Platform::PS2,"ps2","Sony PlayStation 2","PS2",""}
+#endif
+};return entries;}
 const PlatformInfo& platformInfo(Platform p){for(auto& info:platforms())if(info.id==p)return info;static const PlatformInfo unknown{Platform::Unknown,"unknown","Unknown platform","?",""};return unknown;}
 static std::string lower(std::string text){std::transform(text.begin(),text.end(),text.begin(),[](unsigned char c){return char(std::tolower(c));});return text;}
 // Disc images: a .cue sheet lists the track files (.bin) that hold the disc. The sheet is
@@ -55,10 +61,22 @@ static Platform discPlatform(const std::string& track){
  std::ifstream f(track,std::ios::binary);if(!f)return Platform::Unknown;
  if(bytesAt(f,0,"SEGADISCSYSTEM")||bytesAt(f,0x10,"SEGADISCSYSTEM"))return Platform::SegaCD;
  if(bytesAt(f,0x9320,"PLAYSTATION")||bytesAt(f,0x8008,"PLAYSTATION"))return Platform::PS1;
+#ifndef __SWITCH__
+ if(bytesAt(f,0x8008,"PSP GAME"))return Platform::PSP; // UMD image: the volume descriptor names the PSP
+ // Nintendo discs carry a magic number in their header: GameCube at 0x1C, Wii at 0x18.
+ if(bytesAt(f,0x1C,"\xC2\x33\x9F\x3D"))return Platform::GameCube;
+ if(bytesAt(f,0x18,"\x5D\x1C\x9E\xA3"))return Platform::Wii;
+#endif
  return Platform::Unknown;
 }
 static Platform discFolder(const std::string& folder){
  if(folder=="ps1"||folder=="psx"||folder=="playstation")return Platform::PS1;
+#ifndef __SWITCH__
+ if(folder=="psp")return Platform::PSP;
+ if(folder=="ps2")return Platform::PS2;
+ if(folder=="gc"||folder=="gamecube"||folder=="ngc")return Platform::GameCube;
+ if(folder=="wii")return Platform::Wii;
+#endif
  if(folder=="segacd"||folder=="megacd"||folder=="sega cd"||folder=="mega-cd"||folder=="sega-cd")return Platform::SegaCD;
  return Platform::Unknown;
 }
@@ -67,7 +85,18 @@ static Platform detectUncached(const std::string& path){
  if(ext==".cue"){auto tracks=cueTracks(path);Platform p=tracks.empty()?Platform::Unknown:discPlatform((fs::path(path).parent_path()/tracks.front()).string());return p!=Platform::Unknown?p:discFolder(folder);}
  // CHD (compressed disc) does not say which console it is for: the folder decides.
  if(ext==".chd")return discFolder(folder);
+ // EBOOT.PBP files are PS1 discs converted for the PSP, or PSP games in roms/psp/.
+#ifdef __SWITCH__
  if(ext==".pbp")return Platform::PS1;
+#else
+ if(ext==".pbp")return folder=="psp"?Platform::PSP:Platform::PS1;
+ if(ext==".cso")return folder=="ps2"?Platform::PS2:Platform::PSP;
+ if(ext==".gcm"||ext==".gcz")return Platform::GameCube;
+ if(ext==".wbfs"||ext==".wad")return Platform::Wii;
+ if(ext==".ciso")return discFolder(folder)==Platform::Wii?Platform::Wii:Platform::GameCube;
+ // RVZ / WIA (Dolphin's compressed discs) record the disc type: 1 GameCube, 2 Wii.
+ if(ext==".rvz"||ext==".wia"){std::ifstream f(path,std::ios::binary);unsigned char t[4]{};f.seekg(0x48);f.read((char*)t,4);if(f&&t[3]==2)return Platform::Wii;if(f&&t[3]==1)return Platform::GameCube;return discFolder(folder);}
+#endif
  if(ext==".bin"||ext==".iso"||ext==".img"){
   if(isCueTrack(path))return Platform::Unknown;
   Platform p=discPlatform(path);if(p!=Platform::Unknown)return p;
@@ -86,6 +115,16 @@ static Platform detectUncached(const std::string& path){
  if(ext==".nds"){if(folder=="dsi")return Platform::DSi;std::ifstream f(path,std::ios::binary);unsigned char unit=0;f.seekg(0x12);f.read((char*)&unit,1);return f&&unit==3?Platform::DSi:Platform::DS;}
  return Platform::Unknown;
 }
+#ifndef __SWITCH__
+// PS2 discs name themselves PLAYSTATION like PS1 discs: a ps2 folder, or a DVD-sized
+// image (larger than any PS1 CD), makes them PS2 games.
+static Platform detectDesktop(const std::string& path){
+ Platform p=detectUncached(path);if(p!=Platform::PS1)return p;
+ auto folder=lower(fs::path(path).parent_path().filename().string());if(folder=="ps2")return Platform::PS2;
+ std::error_code ec;auto size=fs::file_size(path,ec);return !ec&&size>900ull*1024*1024?Platform::PS2:p;
+}
+#define detectUncached detectDesktop
+#endif
 Platform detectPlatform(const std::string& path){static std::map<std::string,Platform> cache;auto found=cache.find(path);if(found!=cache.end())return found->second;return cache[path]=detectUncached(path);}
 // Only byte-identical files on the same console are collapsed in the library.
 // Files and all save histories remain on disk; revisions and hacks stay distinct.
@@ -154,6 +193,10 @@ const char* thumbnailRepository(Platform p){
  case Platform::N3DS:return "Nintendo_-_Nintendo_3DS";
  case Platform::SegaCD:return "Sega_-_Mega-CD_-_Sega_CD";
  case Platform::PS1:return "Sony_-_PlayStation";
+ case Platform::PSP:return "Sony_-_PlayStation_Portable";
+ case Platform::GameCube:return "Nintendo_-_GameCube";
+ case Platform::Wii:return "Nintendo_-_Wii";
+ case Platform::PS2:return "Sony_-_PlayStation_2";
  default:return nullptr;
  }
 }

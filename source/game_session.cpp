@@ -257,7 +257,7 @@ void GameSession::adjust(int d) {
   if (row == 1) {
    if (opt.dualScreen && opt.dsLayout) { *opt.dsLayout = cycle(*opt.dsLayout, 3); return; }
    if (!opt.screenModes) return;
-   settings.screen = cycle(settings.screen, opt.n64 ? 2 : 3);
+   settings.screen = cycle(settings.screen, opt.n64 || opt.psp ? 2 : 3);
   }
   if (row == 2) { if (!opt.looks) return; settings.look = cycle(settings.look, lookCount); }
   if (row == 3 && opt.dualScreen) { settings.dsThreaded = !settings.dsThreaded; toast("Takes effect the next time you start this game", Icon::Info); }
@@ -525,7 +525,7 @@ void GameSession::toast(const std::string& message, Icon icon) {
 SDL_Rect GameSession::gameRect(int w, int h, double aspect) const {
  double ratio = aspect > 0 ? aspect : double(w) / std::max(1, h);
  if (settings.screen == 2) return {0, 0, 1280, 720};
- if (settings.screen == 1 && h > 0 && !opt.n64) {
+ if (settings.screen == 1 && h > 0 && !opt.n64 && !opt.psp) {
   int s = std::max(1, 720 / h);
   int width = int(h * s * ratio + .5);
   while (s > 1 && width > 1280) { --s; width = int(h * s * ratio + .5); }
@@ -750,7 +750,7 @@ void GameSession::drawRows(int x, int y, int w) {
  } else if (item == Display) {
   rows.push_back({"Settings apply to", perGame ? "Only this game" : "Every game without its own settings", 0, applyTo, perGame ? 0 : 1, true});
   if (opt.dualScreen && opt.dsLayout) rows.push_back({"Screen layout", "Also: click the left stick (L3) while playing", 0, {"Side by side", "Stacked", "Large top"}, *opt.dsLayout % 3, true});
-  else rows.push_back({"Screen size", opt.screenModes ? "Pixel perfect keeps every pixel the same size" : "Not available for this console", 0, opt.n64 ? std::vector<std::string>{"Fit", "Stretch"} : std::vector<std::string>{"Fit", "Pixel perfect", "Stretch"}, opt.n64 ? (settings.screen == 2 ? 1 : 0) : settings.screen, opt.screenModes});
+  else rows.push_back({"Screen size", opt.screenModes ? "Pixel perfect keeps every pixel the same size" : "Not available for this console", 0, opt.n64 || opt.psp ? std::vector<std::string>{"Fit", "Stretch"} : std::vector<std::string>{"Fit", "Pixel perfect", "Stretch"}, opt.n64 || opt.psp ? (settings.screen == 2 ? 1 : 0) : settings.screen, opt.screenModes});
   #ifdef RETROVERSE_WINDOWS_PREVIEW
   rows.push_back({"Look", opt.looks ? "Crisp keeps pixels sharp and even at any size; Smooth softens them; LCD and CRT add a retro screen" : "Not available for this console", 0, {"Sharp", "Smooth", "LCD", "CRT", "Crisp"}, settings.look, opt.looks});
 #else
@@ -872,6 +872,7 @@ void GameSession::drawPane(int x, int y, int w, int h) {
    buttons.push_back({pads[b.first], b.second});
   }
   if (opt.n64) { buttons.insert(buttons.begin(), {"R stick", "C buttons"}); buttons.insert(buttons.begin(), {"L stick", "Analog stick"}); }
+  if (opt.psp) buttons.insert(buttons.begin(), {"L stick", "Analog stick"});
   { // same order for every console: D-pad, face buttons, shoulders, then Start and Select
    static const char* order[] = {"D-pad", "L stick", "R stick", "A", "B", "X", "Y", "L", "R", "ZL", "ZR", "+", "-"};
    auto rank = [](const Row& r) { for (int i = 0; i < 13; ++i) if (r.first == order[i]) return i; return 13; };
@@ -904,6 +905,8 @@ void GameSession::drawPane(int x, int y, int w, int h) {
      chip = rows[i].first == "L stick" ? "Arrows" : "I J K L";
      if (ui::controllerConnected) chip += " / " + rows[i].first;
     }
+    // PSP on a keyboard: the arrows are the D-pad and I J K L the analog stick.
+    if (opt.psp && keys && rows[i].first == "L stick") chip = ui::controllerConnected ? "I J K L / L stick" : "I J K L";
 #endif
     int kw = std::max(44, p.measure(chip, 14, ui::Heavy) + 22);
     p.round(rx, rowY, kw, 32, 16, t.btn);

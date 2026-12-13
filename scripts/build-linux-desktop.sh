@@ -92,6 +92,18 @@ if need "$cores/mupen64plus-next.a"; then
   archive "$cores/mupen64plus-next-src" "$cores/mupen64plus-next.a"
 fi
 
+# PPSSPP (GPL-2.0-or-later, its own program): PSP. Built from the pinned source that
+# scripts/fetch-ppsspp.sh prepares (PPSSPP_SRC, default ~/src/ppsspp), hard-linked into
+# the work tree so its objects stay apart from other platforms' builds.
+ppsspp_src="${PPSSPP_SRC:-$HOME/src/ppsspp}"
+if need "$cores/ppsspp.a"; then
+  echo "Building PPSSPP"
+  [ -f "$ppsspp_src/libretro/Makefile" ] || { echo "PPSSPP source missing: run scripts/fetch-ppsspp.sh"; exit 1; }
+  [ -d "$cores/ppsspp-src" ] || cp -al "$ppsspp_src" "$cores/ppsspp-src"
+  make -C "$cores/ppsspp-src/libretro" CC="${CC:-gcc} -DZSTD_DISABLE_ASM" CXX="${CXX:-g++} -DZSTD_DISABLE_ASM" platform=unix STATIC_LINKING=1 -j"$jobs" >"$cores/ppsspp-make.log"
+  archive "$cores/ppsspp-src" "$cores/ppsspp.a" minixmlvalid.o # a UPnP test program with its own main()
+fi
+
 # --- Frontend objects ---------------------------------------------------------
 cxx() { g++ -std=c++17 -O2 -DRETROVERSE_WINDOWS_PREVIEW -DAI1EMU_DESKTOP_NETWORK $sdl_cflags -Ivendor/mgba/src/platform/libretro "$@"; }
 front=(windows_preview library_ui ui_kit app_data game_session online_cheats game_database platform_library core_runner n64_runner n64_video cover_fetch network)
@@ -101,6 +113,10 @@ for s in "${front[@]}"; do
     cxx -c "source/$s.cpp" -o "$work/obj/$s.o" & pids+=($!)
   fi
 done
+# The PSP runner is the N64 runner built with AI1_PSP.
+if [ ! -f "$work/obj/psp_runner.o" ] || [ "source/n64_runner.cpp" -nt "$work/obj/psp_runner.o" ] || [ -n "$(find source -name '*.h' -newer "$work/obj/psp_runner.o" -print -quit)" ]; then
+  cxx -DAI1_PSP -c source/n64_runner.cpp -o "$work/obj/psp_runner.o" & pids+=($!)
+fi
 for p in "${pids[@]}"; do wait "$p"; done
 shared=("$work/obj/ui_kit.o" "$work/obj/app_data.o" "$work/obj/game_session.o" "$work/obj/online_cheats.o" "$work/obj/game_database.o" "$work/obj/platform_library.o")
 link() { g++ "$@" $sdl_libs -lz -static-libgcc -static-libstdc++; }
@@ -111,6 +127,8 @@ for core in mgba fceumm snes9x genesis-plus-gx pcsx-rearmed melonds; do
   link "$work/obj/core_runner.o" "${shared[@]}" "$cores/$core.a" -o "$bin/cores/$core"
 done
 link "$work/obj/n64_runner.o" "$work/obj/n64_video.o" "${shared[@]}" "$cores/mupen64plus-next.a" -lGL -o "$bin/cores/mupen64plus-next"
+ff="$ppsspp_src/ffmpeg/linux/x86_64/lib"
+link "$work/obj/psp_runner.o" "$work/obj/n64_video.o" "${shared[@]}" "$cores/ppsspp.a" -L"$ff" -lavformat -lavcodec -lswresample -lswscale -lavutil -lGL -ldl -lpthread -o "$bin/cores/ppsspp"
 
 # --- Package --------------------------------------------------------------------
 pkg="AI1-Emu-v$version-Linux-Preview-x86_64"
@@ -120,6 +138,8 @@ cp "$bin/ai1emu-library" "$stage/"
 cp resources/ai1emu.png "$stage/"
 cp "$bin"/cores/* "$stage/cores/"
 cp -r romfs "$stage/romfs"
+# PPSSPP reads its own files (PSP fonts, compatibility list) from ppsspp/PPSSPP beside the app.
+mkdir -p "$stage/ppsspp"; cp -r "$ppsspp_src/assets" "$stage/ppsspp/PPSSPP"
 cp licenses/AI1-MIT.txt licenses/SDL2-LICENSE.txt licenses/zlib-LICENSE.txt licenses/*OFL*.txt licenses/DejaVu-LICENSE.txt \
    licenses/DATABASE-ATTRIBUTION.txt licenses/libretro-database-LICENSE.txt "$stage/licenses/"
 cp vendor/mgba/LICENSE "$stage/licenses/mGBA-MPL-2.0.txt"
@@ -129,6 +149,8 @@ cp vendor/genesis-plus-gx/LICENSE.txt "$stage/licenses/Genesis-Plus-GX-LICENSE.t
 cp vendor/pcsx_rearmed/COPYING "$stage/licenses/PCSX-ReARMed-GPL-2.0.txt"
 cp vendor/melonds-libretro/LICENSE "$stage/licenses/melonDS-GPL-3.0.txt"
 cp vendor/mupen64plus-next/LICENSE "$stage/licenses/Mupen64Plus-Next-GPL-2.0.txt"
+cp "$ppsspp_src/LICENSE.TXT" "$stage/licenses/PPSSPP-GPL-2.0.txt"
+cp "$ppsspp_src/ffmpeg/COPYING.LGPLv2.1" "$stage/licenses/FFmpeg-LGPL-2.1.txt"
 # 3DS: Azahar (GPL-3.0) is a separate app, bundled unmodified from its official release
 # (github.com/azahar-emu/azahar). Put the release files in build/azahar/ (see docs/DESKTOP-3DS.md).
 azv=2127.1; az=build/azahar; azsrc="$az/azahar-unified-source-$azv.tar.xz"
@@ -154,6 +176,39 @@ PY
   [ -x "$stage/azahar/AppRun" ] || { echo "Azahar unpack failed"; exit 1; }
   azahar_notes
 else echo "warning: Azahar is not in build/azahar; this package cannot open 3DS games"; fi
+
+# GameCube / Wii: Dolphin (GPL-2.0-or-later) and PS2: PCSX2 (GPL-3.0-or-later) are separate
+# apps, bundled unmodified from their official releases, with their own licenses inside.
+# Put the downloads in AI1EMU_APPS (default build/apps): dolphin-$dolv/ and pcsx2-$pcsx2v/
+# (file names below; checksums in docs/DESKTOP-3DS.md).
+apps="${AI1EMU_APPS:-build/apps}"; dolv=2609b; pcsx2v=v2.8.2
+app_note() { # app_note <name> <version> <license> <source url>
+  cat >"$stage/licenses/$1-SOURCE.txt" <<NOTE
+$1 $2, unmodified, from its official release. License: $3 (its own license files are in
+its folder). Its complete corresponding source is the $2 tag at $4
+NOTE
+}
+appimage_unpack() { # appimage_unpack <AppImage> <folder>: its file system starts after the ELF part
+  local off; off=$(python3 - "$1" <<'PY'
+import struct, sys
+h = open(sys.argv[1], 'rb').read(64)
+shoff, = struct.unpack_from('<Q', h, 0x28); shentsize, shnum = struct.unpack_from('<HH', h, 0x3A)
+print(shoff + shentsize * shnum)
+PY
+)
+  unsquashfs -q -n -o "$off" -d "$2" "$1" >/dev/null
+  [ -x "$2/AppRun" ] || { echo "Unpacking $1 failed"; exit 1; }
+}
+dol="$apps/dolphin-$dolv/dolphin-$dolv-x64.AppImage"
+if [ -f "$dol" ]; then
+  appimage_unpack "$dol" "$stage/dolphin"
+  app_note Dolphin "$dolv" GPL-2.0-or-later "https://github.com/dolphin-emu/dolphin/tree/$dolv"
+else echo "warning: Dolphin is not in $apps; this package cannot open GameCube or Wii games"; fi
+ps2="$apps/pcsx2-$pcsx2v/pcsx2-$pcsx2v-linux-appimage-x64-Qt.AppImage"
+if [ -f "$ps2" ]; then
+  appimage_unpack "$ps2" "$stage/pcsx2"
+  app_note PCSX2 "$pcsx2v" GPL-3.0-or-later "https://github.com/PCSX2/pcsx2/tree/$pcsx2v"
+else echo "warning: PCSX2 is not in $apps; this package cannot open PS2 games"; fi
 cat >"$stage/ai1emu" <<'EOF'
 #!/bin/sh
 # Starts AI1 Emu. Library, saves and settings live in
@@ -164,7 +219,7 @@ app="$(cd "$(dirname "$0")" && pwd)"
 if [ -e "$app/portable" ]; then home="$app/userdata"
 else home="${AI1EMU_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/ai1emu}"; fi
 mkdir -p "$home/data/roms" "$home/data/saves" "$home/data/artwork-cache" "$home/screenshots"
-for console in gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64; do mkdir -p "$home/data/roms/$console"; done
+for console in gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64 psp gc wii ps2; do mkdir -p "$home/data/roms/$console"; done
 ln -sfn "$app/romfs" "$home/romfs"
 # Windows carry the class "ai1emu", matched by a menu entry with the logo, so docks and
 # taskbars show the AI1 Emu icon. The entry is (re)written with this folder's paths.
@@ -180,16 +235,21 @@ cat >"$stage/README.txt" <<EOF
 AI1 Emu $version - Linux preview (x86_64)
 
 Plays Game Boy Advance, Game Boy, Game Boy Color, NES, SNES, Genesis / Mega Drive,
-Master System, Game Gear, Sega CD, PlayStation, DS and N64 games with the AI1 Emu
-interface and in-game menu (save states, rewind, fast forward, cheats).
-3DS games open in Azahar, a separate 3DS emulator included in the azahar folder;
-close Azahar to come back to the library. They must be decrypted (.3ds, .cci, .cxi).
+Master System, Game Gear, Sega CD, PlayStation, DS, N64 and PSP (experimental) games
+with the AI1 Emu interface and in-game menu (save states, rewind, fast forward, cheats).
+Other consoles open in separate emulators included in their own folders; close one to
+come back to the library:
+  3DS          Azahar  (azahar folder; games must be decrypted: .3ds, .cci, .cxi)
+  GameCube/Wii Dolphin (dolphin folder; settings and saves go in data/dolphin)
+  PS2          PCSX2   (pcsx2 folder; needs a BIOS dumped from your own PS2, which its
+               setup asks for the first time; BIOS, settings and memory cards go in data/pcsx2)
 DSi is not in the Linux build. This is a preview: expect rough edges.
 
 Run:      ./ai1emu            (./ai1emu --fullscreen starts fullscreen; F11 toggles it)
 Portable: create an empty file named "portable" next to ai1emu to keep games, saves
           and settings in the "userdata" folder beside it (e.g. on a USB drive).
-Games:    ~/.local/share/ai1emu/data/roms/<console>/   (gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64)
+Games:    ~/.local/share/ai1emu/data/roms/<console>/   (gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64
+          psp gc wii ps2)
           Use your own legally obtained game files; none are included.
 Saves:    ~/.local/share/ai1emu/data/saves
 Keys:     arrows move, A or Enter = A, B or Esc = B, X, Y, Q/E = L/R, 1/2 = ZL/ZR,
@@ -197,7 +257,9 @@ Keys:     arrows move, A or Enter = A, B or Esc = B, X, Y, Q/E = L/R, 1/2 = ZL/Z
           the top-right corner) opens the menu. Game controllers also work.
 
 Each emulator is a separate program in cores/ under its own license (see licenses/):
-mGBA (MPL-2.0), FCEUmm (GPL-2.0), Snes9x and Genesis Plus GX (non-commercial terms).
+mGBA (MPL-2.0), FCEUmm, PCSX ReARMed, Mupen64Plus-Next and PPSSPP (GPL-2.0), melonDS
+(GPL-3.0), Snes9x and Genesis Plus GX (non-commercial terms); Azahar and PCSX2 are
+GPL-3.0, Dolphin GPL-2.0-or-later.
 Source: the AI1 Emu repository, including vendor/ for the emulator sources.
 EOF
 rm -f "$out"/AI1-Emu-v*-Linux-*.tar.gz

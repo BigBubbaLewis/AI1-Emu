@@ -1035,6 +1035,10 @@ void LibraryUI::drawLibrary() {
    std::string formats = pl == Platform::PS1 ? "PS1: .cue with its .bin tracks, .chd in roms/ps1/, or .pbp. Optional BIOS (scph5501.bin) in system/ps1/."
                        : pl == Platform::SegaCD ? "Sega CD: .cue with its .bin tracks, .iso, or .chd in roms/segacd/. Needs your own BIOS in system/segacd/ (bios_CD_U.bin, bios_CD_E.bin or bios_CD_J.bin)."
                        : pl == Platform::N3DS ? "3DS: decrypted .3ds, .cci, .cxi, or compressed .zcci / .zcxi. CIA files are not supported."
+                       : pl == Platform::PSP ? "PSP: .iso, .cso or .chd, or .pbp in roms/psp/."
+                       : pl == Platform::GameCube ? "GameCube: .iso, .gcm, .gcz, .rvz or .ciso. Opens in Dolphin."
+                       : pl == Platform::Wii ? "Wii: .wbfs, .rvz, .iso or .wad. Opens in Dolphin."
+                       : pl == Platform::PS2 ? "PS2: .iso, .chd, .cso or .gz in roms/ps2/. Opens in PCSX2, which needs your own PS2 BIOS."
                        : pl == Platform::N64 ? "N64: .z64, .v64 or .n64" : pl == Platform::DS ? "DS: .nds" : pl == Platform::DSi ? "DSi: .dsi, or .nds in roms/dsi/" : "";
    if (!formats.empty()) p.text(formats, gx, 414, 15, t.muted, ui::Bold, 828, ui::AlignCenter);
   } else {
@@ -1626,7 +1630,11 @@ void LibraryUI::drawAbout(int x, int y, int w, int h) {
  p.text("AI1", x + 24, y + 41, 19, t.accText, ui::Heavy, 56, ui::AlignCenter);
  p.text("AI1 Emu", x + 96, y + 26, 24, t.text, ui::Heavy, lw - 110);
  p.text(std::string("Version ") + AI1EMU_VERSION, x + 96, y + 58, 15, t.muted, ui::Medium, lw - 110);
- const char* cores[] = {"mGBA", "FCEUmm", "Snes9x", "Genesis Plus GX", "melonDS", "Mupen64Plus-Next", "Dekopon (3DS)", "PCSX ReARMed"};
+ const char* cores[] = {"mGBA", "FCEUmm", "Snes9x", "Genesis Plus GX", "melonDS", "Mupen64Plus-Next", "Dekopon (3DS)", "PCSX ReARMed"
+#ifndef __SWITCH__
+ , "PPSSPP", "Dolphin", "PCSX2"
+#endif
+ };
  int cx = x + 24, cy = y + 106;
  for (auto* core : cores) {
   int cw = p.measure(core, 13, ui::Bold) + 24;

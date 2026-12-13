@@ -105,6 +105,25 @@ if need "$cores/mupen64plus-next.a"; then
   archive "$cores/mupen64plus-next-src" "$cores/mupen64plus-next.a"
 fi
 
+# PPSSPP (GPL-2.0-or-later, its own program): PSP. Built from the pinned source that
+# scripts/fetch-ppsspp.sh prepares (PPSSPP_SRC, default ~/src/ppsspp), hard-linked into
+# the work tree so its objects stay apart from other platforms' builds.
+ppsspp_src="${PPSSPP_SRC:-$HOME/src/ppsspp}"
+if need "$cores/ppsspp.a"; then
+  echo "Building PPSSPP"
+  [ -f "$ppsspp_src/libretro/Makefile" ] || { echo "PPSSPP source missing: run scripts/fetch-ppsspp.sh"; exit 1; }
+  [ -d "$cores/ppsspp-src" ] || cp -al "$ppsspp_src" "$cores/ppsspp-src"
+  # Its sources name Windows headers with capitals (Windows.h); MinGW on Linux has them in lower case.
+  winc="$cores/ppsspp-winc"; mkdir -p "$winc"
+  for h in Windows.h WindowsX.h ShlObj.h WS2tcpip.h Winsock2.h D3Dcompiler.h D3Dcommon.h; do
+    ln -sf "/usr/share/mingw-w64/include/${h,,}" "$winc/$h"
+  done
+  # Winsock TCP options that older MinGW headers lack (values from the Windows SDK ws2ipdef.h).
+  printf '#ifdef _WIN32\n#ifndef TCP_KEEPALIVE\n#define TCP_KEEPALIVE 3\n#endif\n#ifndef TCP_MAXSEG\n#define TCP_MAXSEG 4\n#endif\n#ifndef TCP_KEEPCNT\n#define TCP_KEEPCNT 16\n#endif\n#ifndef TCP_KEEPINTVL\n#define TCP_KEEPINTVL 17\n#endif\n#endif\n' >"$winc/ai1-mingw-compat.h"
+  make -C "$cores/ppsspp-src/libretro" CC="$CC -I$winc -DZSTD_DISABLE_ASM" CXX="$CXX -I$winc -DZSTD_DISABLE_ASM -include $winc/ai1-mingw-compat.h" AR="$AR" platform=win STATIC_LINKING=1 -j"$jobs" >"$cores/ppsspp-make.log"
+  archive "$cores/ppsspp-src" "$cores/ppsspp.a" minixmlvalid.o # a UPnP test program with its own main()
+fi
+
 # --- Windows resources: UTF-8 file names (manifest) ---------------------------------
 # activeCodePage UTF-8 (Windows 10 1903 and later) lets the app's narrow-string file
 # code open games named with accents or other non-ASCII characters.
@@ -135,6 +154,10 @@ for s in "${front[@]}"; do
     cxx -c "source/$s.cpp" -o "$work/obj/$s.o" & pids+=($!)
   fi
 done
+# The PSP runner is the N64 runner built with AI1_PSP.
+if [ ! -f "$work/obj/psp_runner.o" ] || [ "source/n64_runner.cpp" -nt "$work/obj/psp_runner.o" ] || [ -n "$(find source -name '*.h' -newer "$work/obj/psp_runner.o" -print -quit)" ]; then
+  cxx -DAI1_PSP -c source/n64_runner.cpp -o "$work/obj/psp_runner.o" & pids+=($!)
+fi
 for p in "${pids[@]}"; do wait "$p"; done
 shared=("$work/obj/ui_kit.o" "$work/obj/app_data.o" "$work/obj/game_session.o" "$work/obj/online_cheats.o" "$work/obj/game_database.o" "$work/obj/platform_library.o")
 link() { "$CXX" -static -s "$@" -L"$work/zlib/lib" $sdl_libs -lz -lshlwapi -lws2_32 -mwindows; }
@@ -144,6 +167,9 @@ for core in mgba fceumm snes9x genesis-plus-gx pcsx-rearmed melonds; do
   link "$work/obj/core_runner.o" "${shared[@]}" "$cores/$core.a" "$work/obj/app-res.o" -lpsapi -o "$bin/cores/$core.exe"
 done
 link "$work/obj/n64_runner.o" "$work/obj/n64_video.o" "${shared[@]}" "$cores/mupen64plus-next.a" "$work/obj/app-res.o" -lopengl32 -lpsapi -o "$bin/cores/mupen64plus-next.exe"
+ff="$ppsspp_src/ffmpeg/Windows/x86_64/lib"
+link "$work/obj/psp_runner.o" "$work/obj/n64_video.o" "${shared[@]}" "$cores/ppsspp.a" "$work/obj/app-res.o" -L"$ff" -lavformat -lavcodec -lswresample -lswscale -lavutil \
+  -lopengl32 -lpsapi -lwinmm -liphlpapi -lbcrypt -lole32 -luuid -lshell32 -ldxguid -o "$bin/cores/ppsspp.exe"
 
 # --- Package --------------------------------------------------------------------------
 pkg="AI1-Emu-v$version-Windows-Preview-x64"
@@ -151,7 +177,9 @@ stage="$work/stage/$pkg"; rm -rf "$work/stage"; mkdir -p "$stage/licenses" "$sta
 cp "$bin/AI1Emu.exe" "$stage/"
 cp "$bin"/cores/*.exe "$stage/cores/"
 cp -r romfs "$stage/romfs"
-for c in gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64; do mkdir -p "$stage/data/roms/$c"; done
+for c in gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64 psp gc wii ps2; do mkdir -p "$stage/data/roms/$c"; done
+# PPSSPP reads its own files (PSP fonts, compatibility list) from ppsspp/PPSSPP beside the app.
+mkdir -p "$stage/ppsspp"; cp -r "$ppsspp_src/assets" "$stage/ppsspp/PPSSPP"
 cp licenses/AI1-MIT.txt licenses/SDL2-LICENSE.txt licenses/zlib-LICENSE.txt licenses/*OFL*.txt licenses/DejaVu-LICENSE.txt \
    licenses/DATABASE-ATTRIBUTION.txt licenses/libretro-database-LICENSE.txt "$stage/licenses/"
 cp vendor/mgba/LICENSE "$stage/licenses/mGBA-MPL-2.0.txt"
@@ -161,6 +189,8 @@ cp vendor/genesis-plus-gx/LICENSE.txt "$stage/licenses/Genesis-Plus-GX-LICENSE.t
 cp vendor/pcsx_rearmed/COPYING "$stage/licenses/PCSX-ReARMed-GPL-2.0.txt"
 cp vendor/melonds-libretro/LICENSE "$stage/licenses/melonDS-GPL-3.0.txt"
 cp vendor/mupen64plus-next/LICENSE "$stage/licenses/Mupen64Plus-Next-GPL-2.0.txt"
+cp "$ppsspp_src/LICENSE.TXT" "$stage/licenses/PPSSPP-GPL-2.0.txt"
+cp "$ppsspp_src/ffmpeg/COPYING.LGPLv2.1" "$stage/licenses/FFmpeg-LGPL-2.1.txt"
 # 3DS: Azahar (GPL-3.0) is a separate app, bundled unmodified from its official release
 # (github.com/azahar-emu/azahar). Put the release files in build/azahar/ (see docs/DESKTOP-3DS.md).
 azv=2127.1; az=build/azahar; azsrc="$az/azahar-unified-source-$azv.tar.xz"
@@ -188,6 +218,32 @@ PY
   mkdir -p "$stage/azahar/user" # portable mode: 3DS settings and saves stay in this folder
   azahar_notes
 else echo "warning: Azahar is not in build/azahar; this package cannot open 3DS games"; fi
+
+# GameCube / Wii: Dolphin (GPL-2.0-or-later) and PS2: PCSX2 (GPL-3.0-or-later) are separate
+# apps, bundled unmodified from their official releases, with their own licenses inside.
+# Put the downloads in AI1EMU_APPS (default build/apps): dolphin-$dolv/ and pcsx2-$pcsx2v/
+# (file names below; checksums in docs/DESKTOP-3DS.md).
+apps="${AI1EMU_APPS:-build/apps}"; dolv=2609b; pcsx2v=v2.8.2
+app_note() { # app_note <name> <version> <license> <source url>
+  cat >"$stage/licenses/$1-SOURCE.txt" <<NOTE
+$1 $2, unmodified, from its official release. License: $3 (its own license files are in
+its folder). Its complete corresponding source is the $2 tag at $4
+NOTE
+}
+dol="$apps/dolphin-$dolv/dolphin-$dolv-x64.7z"
+if [ -f "$dol" ]; then
+  rm -rf "$work/unpack"; 7z x -y -bd -o"$work/unpack" "$dol" >/dev/null
+  mv "$work/unpack/Dolphin-x64" "$stage/dolphin"; rm -rf "$work/unpack"
+  [ -f "$stage/dolphin/Dolphin.exe" ] || { echo "Dolphin unpack failed"; exit 1; }
+  app_note Dolphin "$dolv" GPL-2.0-or-later "https://github.com/dolphin-emu/dolphin/tree/$dolv"
+else echo "warning: Dolphin is not in $apps; this package cannot open GameCube or Wii games"; fi
+ps2="$apps/pcsx2-$pcsx2v/pcsx2-$pcsx2v-windows-x64-Qt.7z"
+if [ -f "$ps2" ]; then
+  7z x -y -bd -o"$stage/pcsx2" "$ps2" >/dev/null
+  [ -f "$stage/pcsx2/pcsx2-qt.exe" ] || { echo "PCSX2 unpack failed"; exit 1; }
+  printf %s "..\\data\\pcsx2" >"$stage/pcsx2/portable.txt" # its BIOS, settings and memory cards go in data\pcsx2
+  app_note PCSX2 "$pcsx2v" GPL-3.0-or-later "https://github.com/PCSX2/pcsx2/tree/$pcsx2v"
+else echo "warning: PCSX2 is not in $apps; this package cannot open PS2 games"; fi
 # Statically linked MinGW-w64 runtime (C runtime, winpthreads) and GCC runtime notices.
 cp /usr/share/doc/mingw-w64-x86-64-dev/copyright "$stage/licenses/MinGW-w64-runtime-COPYRIGHT.txt"
 for d in gcc-mingw-w64-x86-64-posix-runtime gcc-mingw-w64-base; do
@@ -197,14 +253,19 @@ sed 's/$/\r/' >"$stage/README.txt" <<EOF
 AI1 Emu $version - Windows preview (64-bit)
 
 Plays Game Boy Advance, Game Boy, Game Boy Color, NES, SNES, Genesis / Mega Drive,
-Master System, Game Gear, Sega CD, PlayStation, DS and N64 games with the AI1 Emu
-interface and in-game menu (save states, rewind, fast forward, cheats).
-3DS games open in Azahar, a separate 3DS emulator included in the azahar folder;
-close Azahar to come back to the library. They must be decrypted (.3ds, .cci, .cxi).
+Master System, Game Gear, Sega CD, PlayStation, DS, N64 and PSP (experimental) games
+with the AI1 Emu interface and in-game menu (save states, rewind, fast forward, cheats).
+Other consoles open in separate emulators included in their own folders; close one to
+come back to the library:
+  3DS          Azahar  (azahar folder; games must be decrypted: .3ds, .cci, .cxi)
+  GameCube/Wii Dolphin (dolphin folder; settings and saves go in data\\dolphin)
+  PS2          PCSX2   (pcsx2 folder; needs a BIOS dumped from your own PS2, which its
+               setup asks for the first time; BIOS, settings and memory cards go in data\\pcsx2)
 DSi is not in the Windows build. This is a preview: expect rough edges.
 
 Run:    AI1Emu.exe   (F11 toggles fullscreen; AI1Emu.exe --fullscreen starts fullscreen)
-Games:  data\\roms\\<console>\\   (gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64), or drag a folder of
+Games:  data\\roms\\<console>\\   (gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64
+        psp gc wii ps2), or drag a folder of
         games onto the library window. Use your own legally obtained game files; none
         are included.
 Saves:  data\\saves   - everything stays in this folder, so it can live on a USB drive.
@@ -214,8 +275,9 @@ Keys:   arrows move, Enter = A, Esc = B, X, Y, Q/E = L/R, 1/2 = ZL/ZR, = and - =
 Needs:  64-bit Windows 10 (version 1903 or later) or Windows 11.
 
 Each emulator is a separate program in cores\\ under its own license (see licenses\\):
-mGBA (MPL-2.0), FCEUmm and PCSX ReARMed (GPL-2.0), Snes9x and Genesis Plus GX
-(non-commercial terms). Sega CD needs your own BIOS in data\\system\\segacd\\; PlayStation
+mGBA (MPL-2.0), FCEUmm, PCSX ReARMed, Mupen64Plus-Next and PPSSPP (GPL-2.0), melonDS
+(GPL-3.0), Snes9x and Genesis Plus GX (non-commercial terms); Azahar and PCSX2 are
+GPL-3.0, Dolphin GPL-2.0-or-later. Sega CD needs your own BIOS in data\\system\\segacd\\; PlayStation
 runs without one, and your own (scph5501.bin) in data\\system\\ps1\\ improves compatibility.
 Source: https://github.com/BigBubbaLewis/AI1-Emu-Linux (including vendor\\ for the
 emulator sources). AI1 Emu is an independent homebrew project, unaffiliated with

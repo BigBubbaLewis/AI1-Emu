@@ -82,12 +82,13 @@ static std::string runnerFor(Platform platform) {
  auto path = exe.parent_path() / "cores" / core;
  return fs::exists(path, ec) ? path.string() : std::string();
 }
-// 3DS: Azahar (GPL-3.0, its own app) is bundled unpacked in <app>/azahar and opened with the game.
-static std::string azaharPath() {
+// Separate emulator apps (Azahar for 3DS, Dolphin, PCSX2) are bundled unpacked from their
+// official AppImages in <app>/<folder> and opened with the game.
+static std::string bundledApp(const char* folder, const char*) {
  std::error_code ec;
  auto exe = fs::read_symlink("/proc/self/exe", ec);
  if (ec) return {};
- auto path = exe.parent_path() / "azahar" / "AppRun";
+ auto path = exe.parent_path() / folder / "AppRun";
  return fs::exists(path, ec) ? path.string() : std::string();
 }
 static bool runRunner(const std::string& runner, const std::vector<std::string>& args, int* exitCode = nullptr) {
@@ -127,15 +128,15 @@ static std::string runnerFor(Platform platform) {
  auto path = fs::path(buf).parent_path() / "cores" / (core + ".exe");
  return fs::exists(path, ec) ? path.u8string() : std::string();
 }
-// 3DS: Azahar (GPL-3.0, its own app) is bundled in <app>\azahar and opened with the game.
-// Its "user" folder there keeps 3DS settings and saves with the app (portable mode).
-static std::string azaharPath() {
+// Separate emulator apps are bundled in <app>\<folder> and opened with the game: Azahar
+// (3DS; its "user" folder there keeps 3DS settings and saves, portable mode), Dolphin and PCSX2.
+static std::string bundledApp(const char* folder, const char* program) {
  std::wstring buf(32768, L'\0');
  DWORD n = GetModuleFileNameW(nullptr, buf.data(), DWORD(buf.size()));
  if (!n || n >= buf.size()) return {};
  buf.resize(n);
  std::error_code ec;
- auto path = fs::path(buf).parent_path() / "azahar" / "azahar.exe";
+ auto path = fs::path(buf).parent_path() / folder / program;
  return fs::exists(path, ec) ? path.u8string() : std::string();
 }
 // Quotes one argument the way CommandLineToArgvW and the C runtime read it back.
@@ -203,7 +204,7 @@ int main(int argc, char** argv) {
   DWORD n = GetModuleFileNameW(nullptr, buf.data(), DWORD(buf.size()));
   if (n && n < buf.size()) { buf.resize(n); SetCurrentDirectoryW(fs::path(buf).parent_path().c_str()); }
   std::error_code ec;
-  for (const char* c : {"gba", "gb", "gbc", "nes", "snes", "genesis", "sms", "gg", "segacd", "ps1", "nds", "3ds", "n64"}) fs::create_directories(fs::path("data") / "roms" / c, ec);
+  for (const char* c : {"gba", "gb", "gbc", "nes", "snes", "genesis", "sms", "gg", "segacd", "ps1", "nds", "3ds", "n64", "psp", "gc", "wii", "ps2"}) fs::create_directories(fs::path("data") / "roms" / c, ec);
  }
 #endif
  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) return 1;
@@ -266,17 +267,42 @@ int main(int argc, char** argv) {
 #ifdef AI1EMU_DESKTOP_GAMES
    if (!capture) {
     auto platform = detectPlatform(path);
-    if (platform == Platform::N3DS) {
-     // Azahar has its own window and menus; the library waits and comes back when it closes.
-     auto azahar = azaharPath();
-     if (azahar.empty()) { ui.toast("3DS games need Azahar, which is missing from this copy."); return; }
+    if (platform == Platform::N3DS || platform == Platform::GameCube || platform == Platform::Wii || platform == Platform::PS2) {
+     // These open in their own emulator app, with its own window and menus; the library waits
+     // and comes back when it closes. Dolphin keeps its saves in the data folder (-u), and
+     // closes with the game (-b); PCSX2 does too (-batch) and asks for a PS2 BIOS the first time.
+     std::string name, app; std::vector<std::string> args;
+     std::error_code aec;
+     if (platform == Platform::N3DS) { name = "Azahar"; app = bundledApp("azahar", "azahar.exe"); args = {path}; }
+     else if (platform == Platform::PS2) { name = "PCSX2"; app = bundledApp("pcsx2", "pcsx2-qt.exe"); args = {"-batch", path}; }
+     else {
+      name = "Dolphin"; app = bundledApp("dolphin", "Dolphin.exe");
+      auto user = fs::absolute(root + "dolphin", aec);
+      // First launch: answer Dolphin's one-time usage statistics question with "no", so the
+      // game starts straight away (it can be turned on in Dolphin's own settings).
+      auto ini = user / "Config" / "Dolphin.ini";
+      if (!fs::exists(ini, aec)) { fs::create_directories(ini.parent_path(), aec); std::ofstream(ini) << "[Analytics]\nEnabled = False\nPermissionAsked = True\n"; }
+      args = {"-b", "-u", user.string(), "-e", path};
+     }
+     if (app.empty()) { ui.toast(std::string(platformInfo(platform).shortName) + " games need " + name + ", which is missing from this copy."); return; }
      SDL_HideWindow(w);
      int code = 0;
      Uint64 started = SDL_GetTicks64();
-     if (!runRunner(azahar, {path}, &code)) ui.toast("Could not start Azahar.");
+#ifdef __linux__
+     // PCSX2 keeps its BIOS, settings and memory cards in $XDG_CONFIG_HOME/PCSX2: point that at
+     // the data folder for it (on Windows, portable.txt in its folder does the same).
+     std::string xdg = getenv("XDG_CONFIG_HOME") ? getenv("XDG_CONFIG_HOME") : "";
+     bool hadXdg = getenv("XDG_CONFIG_HOME") != nullptr;
+     if (platform == Platform::PS2) setenv("XDG_CONFIG_HOME", fs::absolute(root + "pcsx2", aec).string().c_str(), 1);
+#endif
+     bool started_ok = runRunner(app, args, &code);
+#ifdef __linux__
+     if (platform == Platform::PS2) { if (hadXdg) setenv("XDG_CONFIG_HOME", xdg.c_str(), 1); else unsetenv("XDG_CONFIG_HOME"); }
+#endif
+     if (!started_ok) ui.toast("Could not start " + name + ".");
 #ifdef __linux__
      // 127 straight away: a library Azahar expects from the system is missing (libjack, libusb).
-     else if (code == 127 && SDL_GetTicks64() - started < 10000) ui.toast("Azahar needs two system libraries. Install them with: sudo apt install libjack-jackd2-0 libusb-1.0-0");
+     else if (platform == Platform::N3DS && code == 127 && SDL_GetTicks64() - started < 10000) ui.toast("Azahar needs two system libraries. Install them with: sudo apt install libjack-jackd2-0 libusb-1.0-0");
 #endif
      else { // shows the game under Continue on Home
       auto prefix = gameSavePrefix(root, path);

@@ -81,12 +81,19 @@ int main() {
   ui.update(pad::Y, 0); // nothing selected: no crash
   ui.update(pad::ZR, 0); assert(ui.filter == 2 && ui.view.size() == 9);
   ui.update(pad::Y, 0); assert(ui.favorites.size() == 1);
-  // Every console filter, 3DS included, is visible at once and selectable by touch.
+  // Every console filter, 3DS included, is selectable by touch. On Switch they all fit at once;
+  // the PC builds have more consoles than fit, so the row scrolls and the arrow at its right end
+  // reaches the rest, bringing the chosen one into view.
   ui.draw(false);
   assert(ui.chipRects.size() == 2 + platforms().size());
   for (size_t i = 0; i < ui.chipRects.size(); ++i) {
+   ui.draw(false);
    SDL_Rect r = ui.chipRects[i];
-   assert(r.w > 0 && r.x + r.w <= 1232);
+#ifdef __SWITCH__
+   assert(r.w > 0);
+#endif
+   if (r.w == 0) { assert(i > 0 && ui.filter == int(i) - 1); tap(1216, 123); ui.draw(false); r = ui.chipRects[i]; }
+   assert(r.w > 0 && r.x >= 0 && r.x + r.w <= 1232);
    tap(r.x + r.w / 2, r.y + r.h / 2);
    assert(ui.filter == int(i));
   }
