@@ -67,6 +67,9 @@ static uint32_t keyboardPad() {
  return bits;
 }
 
+// What the "Playing in ..." screen asks of a separate emulator app while it runs.
+enum ExternalAction { ExternalNone = 0, ExternalShow = 1, ExternalClose = 2 };
+
 #ifdef __linux__
 // Linux: real emulation. Each console's emulator is a separate runner program in
 // <app>/cores/ (as on Switch, cores with different licenses are never linked
@@ -91,7 +94,10 @@ static std::string bundledApp(const char* folder, const char*) {
  auto path = exe.parent_path() / folder / "AppRun";
  return fs::exists(path, ec) ? path.string() : std::string();
 }
-static bool runRunner(const std::string& runner, const std::vector<std::string>& args, int* exitCode = nullptr) {
+// tick (separate emulator apps): called about 20 times a second while the app runs, to keep the
+// library's "Playing in ..." screen drawn. Its answer (ExternalShow / ExternalClose) is ignored
+// here: Linux has no portable way to raise or politely close another program's window.
+static bool runRunner(const std::string& runner, const std::vector<std::string>& args, int* exitCode = nullptr, const std::function<int()>& tick = {}) {
  pid_t pid = fork();
  if (pid < 0) return false;
  if (pid == 0) {
@@ -103,7 +109,16 @@ static bool runRunner(const std::string& runner, const std::vector<std::string>&
   _exit(127);
  }
  int status = 0;
- while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+ if (tick) {
+  for (;;) {
+   pid_t done = waitpid(pid, &status, WNOHANG);
+   if (done == pid || (done < 0 && errno != EINTR)) break;
+   SDL_PumpEvents();
+   tick();
+   SDL_Delay(50);
+  }
+ } else
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
  if (exitCode) *exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
  return true;
 }
@@ -154,7 +169,22 @@ static void appendArgument(std::wstring& line, const std::wstring& arg) {
  line.append(slashes * 2, L'\\');
  line += L'"';
 }
-static bool runRunner(const std::string& runner, const std::vector<std::string>& args, int* exitCode = nullptr) {
+// Top-level visible windows that belong to one process (a separate emulator app).
+static std::vector<HWND> processWindows(DWORD pid) {
+ struct Find { DWORD pid; std::vector<HWND> list; } find{pid, {}};
+ EnumWindows([](HWND h, LPARAM p) -> BOOL {
+  auto* f = reinterpret_cast<Find*>(p);
+  DWORD owner = 0;
+  GetWindowThreadProcessId(h, &owner);
+  if (owner == f->pid && IsWindowVisible(h) && !GetWindow(h, GW_OWNER)) f->list.push_back(h);
+  return TRUE;
+ }, reinterpret_cast<LPARAM>(&find));
+ return find.list;
+}
+// tick (separate emulator apps): called about 20 times a second while the app runs, to keep the
+// library's "Playing in ..." screen drawn; ExternalShow brings the app's window to the front,
+// ExternalClose asks it to close as its own close button would (it may still ask to confirm).
+static bool runRunner(const std::string& runner, const std::vector<std::string>& args, int* exitCode = nullptr, const std::function<int()>& tick = {}) {
  std::wstring exe = widen(runner), line;
  appendArgument(line, exe);
  for (auto& a : args) appendArgument(line, widen(a));
@@ -164,7 +194,22 @@ static bool runRunner(const std::string& runner, const std::vector<std::string>&
  PROCESS_INFORMATION pi{};
  if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
  // Keep the (hidden) window responsive to the system while the game runs.
- while (WaitForSingleObject(pi.hProcess, 50) == WAIT_TIMEOUT) SDL_PumpEvents();
+ Uint64 launched = SDL_GetTicks64();
+ bool raised = false;
+ while (WaitForSingleObject(pi.hProcess, 50) == WAIT_TIMEOUT) {
+  SDL_PumpEvents();
+  if (!tick) continue;
+  int action = tick();
+  // The library stays open behind the app: put the app's window in front once it appears.
+  if (!raised && SDL_GetTicks64() - launched < 30000) {
+   auto wins = processWindows(pi.dwProcessId);
+   if (!wins.empty()) { SetForegroundWindow(wins.front()); raised = true; }
+  }
+  if (action == ExternalShow)
+   for (HWND h : processWindows(pi.dwProcessId)) { if (IsIconic(h)) ShowWindow(h, SW_RESTORE); SetForegroundWindow(h); }
+  else if (action == ExternalClose) // in front too, so a "Would you like to exit?" question is seen
+   for (HWND h : processWindows(pi.dwProcessId)) { if (IsIconic(h)) ShowWindow(h, SW_RESTORE); SetForegroundWindow(h); PostMessageW(h, WM_CLOSE, 0, 0); }
+ }
  DWORD code = 0;
  if (exitCode) *exitCode = GetExitCodeProcess(pi.hProcess, &code) ? int(code) : -1;
  CloseHandle(pi.hThread);
@@ -285,7 +330,73 @@ int main(int argc, char** argv) {
       args = {"-b", "-u", user.string(), "-e", path};
      }
      if (app.empty()) { ui.toast(std::string(platformInfo(platform).shortName) + " games need " + name + ", which is missing from this copy."); return; }
-     SDL_HideWindow(w);
+     // The library stays open behind the app with a screen that says where the game is and
+     // how to come back: the app has its own menus, and AI1 Emu's game menu is not there.
+     // Azahar keeps running (back at its own game list) when a game is stopped, so it says
+     // the window has to be closed. On Windows, buttons bring the app forward or close it.
+     const std::string gameName = ui::prettyTitle(fs::path(path).stem().u8string());
+#ifdef _WIN32
+     const bool canControl = true;
+#else
+     const bool canControl = false;
+#endif
+     SDL_Rect showBox{300, 446, 330, 64}, closeBox{650, 446, 330, 64};
+     uint32_t heldBefore = desktop::keyboardBits() | desktop::controllerBits();
+     Uint64 lastDraw = 0;
+     auto waitingTick = [&]() -> int {
+      int action = ExternalNone;
+      SDL_Event e;
+      bool redraw = false;
+      while (SDL_PollEvent(&e)) {
+       if (e.type == SDL_QUIT) action = canControl ? ExternalClose : ExternalNone;
+       else if (e.type == SDL_WINDOWEVENT) redraw = true;
+       else if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) desktop::openControllers();
+       else if (canControl && e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
+        SDL_Point at{e.button.x, e.button.y};
+        if (SDL_PointInRect(&at, &showBox)) action = ExternalShow;
+        else if (SDL_PointInRect(&at, &closeBox)) action = ExternalClose;
+       }
+      }
+      // Buttons count only while the library window itself has focus, so presses meant for
+      // the game never reach it.
+      bool focused = SDL_GetWindowFlags(w) & SDL_WINDOW_INPUT_FOCUS;
+      uint32_t held = focused ? (desktop::keyboardBits() | desktop::controllerBits()) : 0;
+      uint32_t pressed = held & ~heldBefore;
+      heldBefore = held;
+      if (pressed) redraw = true;
+      if (canControl && (pressed & pad::A)) action = ExternalShow;
+      if (canControl && (pressed & pad::B)) action = ExternalClose;
+      if (!redraw && SDL_GetTicks64() - lastDraw < 1000) return action;
+      lastDraw = SDL_GetTicks64();
+      auto& p = ui.paint;
+      const auto& t = p.theme;
+      p.fill(0, 0, 1280, 720, t.bg);
+      const int top = canControl ? 170 : 200, height = canControl ? 380 : 300;
+      p.shadow(240, top, 800, height, p.radius(28), 2);
+      p.round(240, top, 800, height, p.radius(28), t.surf);
+      p.round(608, top + 26, 64, 8, 4, ui::consoleColor(int(platform)));
+      p.text("Playing in " + name, 280, top + 50, 40, t.text, ui::Heavy, 720, ui::AlignCenter);
+      p.text(gameName, 280, top + 106, 24, t.muted, ui::Bold, 720, ui::AlignCenter);
+      std::string help = "Your game is open in " + name + "'s own window, with " + name + "'s own menus (AI1 Emu's game menu isn't available there). ";
+      if (platform == Platform::N3DS) help += "To come back here, close the Azahar window: stopping the game only takes you to Azahar's game list.";
+      else help += "To come back here, close the " + name + " window.";
+      p.paragraph(help, 300, top + 158, 24, t.text, 680, 34, 4);
+      if (canControl) {
+       auto drawButton = [&](const SDL_Rect& b, const std::string& glyph, const std::string& label, bool primary) {
+        SDL_Color fill = primary ? t.acc : t.surf2, ink = primary ? t.accText : t.text;
+        p.round(b.x, b.y, b.w, b.h, p.radius(18), fill);
+        int gw = p.button(glyph, b.x + 22, b.y + b.h / 2, ui::alpha(ink, 40), ink);
+        p.text(label, b.x + 34 + gw, b.y + b.h / 2 - 15, 24, ink, ui::Bold, b.w - 50 - gw);
+       };
+       drawButton(showBox, "A", "Show " + name, true); // shown as Enter / Esc when using keys
+       drawButton(closeBox, "B", "Close " + name, false);
+      }
+      // Tests: AI1EMU_CAPTURE_WAITING=<file.bmp> saves the first picture of this screen.
+      static bool captured = false;
+      if (!captured && std::getenv("AI1EMU_CAPTURE_WAITING")) { captured = true; screenshot(r, std::getenv("AI1EMU_CAPTURE_WAITING")); }
+      SDL_RenderPresent(r);
+      return action;
+     };
      int code = 0;
      Uint64 started = SDL_GetTicks64();
 #ifdef __linux__
@@ -295,7 +406,8 @@ int main(int argc, char** argv) {
      bool hadXdg = getenv("XDG_CONFIG_HOME") != nullptr;
      if (platform == Platform::PS2) setenv("XDG_CONFIG_HOME", fs::absolute(root + "pcsx2", aec).string().c_str(), 1);
 #endif
-     bool started_ok = runRunner(app, args, &code);
+     waitingTick(); // first picture straight away
+     bool started_ok = runRunner(app, args, &code, waitingTick);
 #ifdef __linux__
      if (platform == Platform::PS2) { if (hadXdg) setenv("XDG_CONFIG_HOME", xdg.c_str(), 1); else unsetenv("XDG_CONFIG_HOME"); }
 #endif
