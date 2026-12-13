@@ -92,6 +92,12 @@ if need "$cores/pcsx-rearmed.a"; then
   coremake -C "$cores/pcsx_rearmed-src" -f Makefile.libretro STATIC_LINKING=1 HAVE_PHYSICAL_CDROM=0 >"$cores/pcsx-make.log"
   archive "$cores/pcsx_rearmed-src/obj" "$cores/pcsx-rearmed.a" # its static build keeps the .so name on Linux
 fi
+# melonDS (GPL-3.0, its own program): software rendering in the shared runner (no OpenGL), render thread on, no Wi-Fi.
+if need "$cores/melonds.a"; then
+  echo "Building melonDS"; copy_core melonds-libretro
+  coremake -C "$cores/melonds-libretro-src" STATIC_LINKING=1 HAVE_OPENGL=0 HAVE_THREADS=1 HAVE_WIFI=0 JIT_ARCH= >"$cores/melonds-make.log"
+  archive "$cores/melonds-libretro-src" "$cores/melonds.a"
+fi
 
 # --- Windows resources: UTF-8 file names (manifest) ---------------------------------
 # activeCodePage UTF-8 (Windows 10 1903 and later) lets the app's narrow-string file
@@ -128,7 +134,7 @@ shared=("$work/obj/ui_kit.o" "$work/obj/app_data.o" "$work/obj/game_session.o" "
 link() { "$CXX" -static -s "$@" -L"$work/zlib/lib" $sdl_libs -lz -lshlwapi -lws2_32 -mwindows; }
 
 link "$work/obj/windows_preview.o" "$work/obj/library_ui.o" "$work/obj/cover_fetch.o" "$work/obj/network.o" "${shared[@]}" "$work/obj/app-res.o" -lwinhttp -o "$bin/AI1Emu.exe"
-for core in mgba fceumm snes9x genesis-plus-gx pcsx-rearmed; do
+for core in mgba fceumm snes9x genesis-plus-gx pcsx-rearmed melonds; do
   link "$work/obj/core_runner.o" "${shared[@]}" "$cores/$core.a" "$work/obj/app-res.o" -lpsapi -o "$bin/cores/$core.exe"
 done
 
@@ -138,7 +144,7 @@ stage="$work/stage/$pkg"; rm -rf "$work/stage"; mkdir -p "$stage/licenses" "$sta
 cp "$bin/AI1Emu.exe" "$stage/"
 cp "$bin"/cores/*.exe "$stage/cores/"
 cp -r romfs "$stage/romfs"
-for c in gba gb gbc nes snes genesis sms gg segacd ps1; do mkdir -p "$stage/data/roms/$c"; done
+for c in gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds; do mkdir -p "$stage/data/roms/$c"; done
 cp licenses/AI1-MIT.txt licenses/SDL2-LICENSE.txt licenses/zlib-LICENSE.txt licenses/*OFL*.txt licenses/DejaVu-LICENSE.txt \
    licenses/DATABASE-ATTRIBUTION.txt licenses/libretro-database-LICENSE.txt "$stage/licenses/"
 cp vendor/mgba/LICENSE "$stage/licenses/mGBA-MPL-2.0.txt"
@@ -146,6 +152,34 @@ cp vendor/fceumm/Copying "$stage/licenses/FCEUmm-GPL-2.0.txt"
 cp vendor/snes9x/LICENSE "$stage/licenses/Snes9x-LICENSE.txt"
 cp vendor/genesis-plus-gx/LICENSE.txt "$stage/licenses/Genesis-Plus-GX-LICENSE.txt"
 cp vendor/pcsx_rearmed/COPYING "$stage/licenses/PCSX-ReARMed-GPL-2.0.txt"
+cp vendor/melonds-libretro/LICENSE "$stage/licenses/melonDS-GPL-3.0.txt"
+# 3DS: Azahar (GPL-3.0) is a separate app, bundled unmodified from its official release
+# (github.com/azahar-emu/azahar). Put the release files in build/azahar/ (see docs/DESKTOP-3DS.md).
+azv=2127.1; az=build/azahar; azsrc="$az/azahar-unified-source-$azv.tar.xz"
+azahar_notes() {
+  tar -xJf "$azsrc" -O "azahar-unified-source-$azv/LICENSE.txt" >"$stage/licenses/Azahar-GPL-3.0.txt"
+  cat >"$stage/licenses/Azahar-SOURCE.txt" <<NOTE
+Azahar $azv (3DS emulator), unmodified, from https://github.com/azahar-emu/azahar/releases/tag/$azv
+Its complete corresponding source is azahar-unified-source-$azv.tar.xz, published with
+this AI1 Emu release and at that address. The licenses of the libraries it bundles are
+in that archive (externals/ and dist/).
+NOTE
+}
+if [ -f "$az/azahar-windows-msvc-$azv.zip" ] && [ -f "$azsrc" ]; then
+  # The zip names its files with backslashes, so unpack it by hand.
+  python3 - "$az/azahar-windows-msvc-$azv.zip" "$stage/azahar" <<'PY'
+import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for e in z.infolist():
+        parts = e.filename.replace('\\', '/').split('/')[1:]
+        if not parts or not parts[-1] or '..' in parts: continue
+        out = os.path.join(sys.argv[2], *parts)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with z.open(e) as src, open(out, 'wb') as dst: dst.write(src.read())
+PY
+  mkdir -p "$stage/azahar/user" # portable mode: 3DS settings and saves stay in this folder
+  azahar_notes
+else echo "warning: Azahar is not in build/azahar; this package cannot open 3DS games"; fi
 # Statically linked MinGW-w64 runtime (C runtime, winpthreads) and GCC runtime notices.
 cp /usr/share/doc/mingw-w64-x86-64-dev/copyright "$stage/licenses/MinGW-w64-runtime-COPYRIGHT.txt"
 for d in gcc-mingw-w64-x86-64-posix-runtime gcc-mingw-w64-base; do
@@ -155,13 +189,14 @@ sed 's/$/\r/' >"$stage/README.txt" <<EOF
 AI1 Emu $version - Windows preview (64-bit)
 
 Plays Game Boy Advance, Game Boy, Game Boy Color, NES, SNES, Genesis / Mega Drive,
-Master System, Game Gear, Sega CD and PlayStation games with the AI1 Emu
-interface and in-game menu
-(save states, rewind, fast forward, cheats). DS, DSi, N64 and 3DS are not in the
-Windows build yet. This is a preview: expect rough edges.
+Master System, Game Gear, Sega CD, PlayStation and DS games with the AI1 Emu
+interface and in-game menu (save states, rewind, fast forward, cheats).
+3DS games open in Azahar, a separate 3DS emulator included in the azahar folder;
+close Azahar to come back to the library. They must be decrypted (.3ds, .cci, .cxi).
+DSi and N64 are not in the Windows build yet. This is a preview: expect rough edges.
 
 Run:    AI1Emu.exe   (F11 toggles fullscreen; AI1Emu.exe --fullscreen starts fullscreen)
-Games:  data\\roms\\<console>\\   (gba gb gbc nes snes genesis sms gg segacd ps1), or drag a folder of
+Games:  data\\roms\\<console>\\   (gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds), or drag a folder of
         games onto the library window. Use your own legally obtained game files; none
         are included.
 Saves:  data\\saves   - everything stays in this folder, so it can live on a USB drive.

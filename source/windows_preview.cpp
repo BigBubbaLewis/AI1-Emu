@@ -41,6 +41,7 @@
 #endif
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -81,7 +82,15 @@ static std::string runnerFor(Platform platform) {
  auto path = exe.parent_path() / "cores" / core;
  return fs::exists(path, ec) ? path.string() : std::string();
 }
-static bool runRunner(const std::string& runner, const std::vector<std::string>& args) {
+// 3DS: Azahar (GPL-3.0, its own app) is bundled unpacked in <app>/azahar and opened with the game.
+static std::string azaharPath() {
+ std::error_code ec;
+ auto exe = fs::read_symlink("/proc/self/exe", ec);
+ if (ec) return {};
+ auto path = exe.parent_path() / "azahar" / "AppRun";
+ return fs::exists(path, ec) ? path.string() : std::string();
+}
+static bool runRunner(const std::string& runner, const std::vector<std::string>& args, int* exitCode = nullptr) {
  pid_t pid = fork();
  if (pid < 0) return false;
  if (pid == 0) {
@@ -94,6 +103,7 @@ static bool runRunner(const std::string& runner, const std::vector<std::string>&
  }
  int status = 0;
  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+ if (exitCode) *exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
  return true;
 }
 #elif defined(AI1EMU_DESKTOP_GAMES)
@@ -117,6 +127,17 @@ static std::string runnerFor(Platform platform) {
  auto path = fs::path(buf).parent_path() / "cores" / (core + ".exe");
  return fs::exists(path, ec) ? path.u8string() : std::string();
 }
+// 3DS: Azahar (GPL-3.0, its own app) is bundled in <app>\azahar and opened with the game.
+// Its "user" folder there keeps 3DS settings and saves with the app (portable mode).
+static std::string azaharPath() {
+ std::wstring buf(32768, L'\0');
+ DWORD n = GetModuleFileNameW(nullptr, buf.data(), DWORD(buf.size()));
+ if (!n || n >= buf.size()) return {};
+ buf.resize(n);
+ std::error_code ec;
+ auto path = fs::path(buf).parent_path() / "azahar" / "azahar.exe";
+ return fs::exists(path, ec) ? path.u8string() : std::string();
+}
 // Quotes one argument the way CommandLineToArgvW and the C runtime read it back.
 static void appendArgument(std::wstring& line, const std::wstring& arg) {
  if (!line.empty()) line += L' ';
@@ -132,7 +153,7 @@ static void appendArgument(std::wstring& line, const std::wstring& arg) {
  line.append(slashes * 2, L'\\');
  line += L'"';
 }
-static bool runRunner(const std::string& runner, const std::vector<std::string>& args) {
+static bool runRunner(const std::string& runner, const std::vector<std::string>& args, int* exitCode = nullptr) {
  std::wstring exe = widen(runner), line;
  appendArgument(line, exe);
  for (auto& a : args) appendArgument(line, widen(a));
@@ -143,6 +164,8 @@ static bool runRunner(const std::string& runner, const std::vector<std::string>&
  if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
  // Keep the (hidden) window responsive to the system while the game runs.
  while (WaitForSingleObject(pi.hProcess, 50) == WAIT_TIMEOUT) SDL_PumpEvents();
+ DWORD code = 0;
+ if (exitCode) *exitCode = GetExitCodeProcess(pi.hProcess, &code) ? int(code) : -1;
  CloseHandle(pi.hThread);
  CloseHandle(pi.hProcess);
  return true;
@@ -180,7 +203,7 @@ int main(int argc, char** argv) {
   DWORD n = GetModuleFileNameW(nullptr, buf.data(), DWORD(buf.size()));
   if (n && n < buf.size()) { buf.resize(n); SetCurrentDirectoryW(fs::path(buf).parent_path().c_str()); }
   std::error_code ec;
-  for (const char* c : {"gba", "gb", "gbc", "nes", "snes", "genesis", "sms", "gg", "segacd", "ps1"}) fs::create_directories(fs::path("data") / "roms" / c, ec);
+  for (const char* c : {"gba", "gb", "gbc", "nes", "snes", "genesis", "sms", "gg", "segacd", "ps1", "nds", "3ds"}) fs::create_directories(fs::path("data") / "roms" / c, ec);
  }
 #endif
  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) return 1;
@@ -243,6 +266,31 @@ int main(int argc, char** argv) {
 #ifdef AI1EMU_DESKTOP_GAMES
    if (!capture) {
     auto platform = detectPlatform(path);
+    if (platform == Platform::N3DS) {
+     // Azahar has its own window and menus; the library waits and comes back when it closes.
+     auto azahar = azaharPath();
+     if (azahar.empty()) { ui.toast("3DS games need Azahar, which is missing from this copy."); return; }
+     SDL_HideWindow(w);
+     int code = 0;
+     Uint64 started = SDL_GetTicks64();
+     if (!runRunner(azahar, {path}, &code)) ui.toast("Could not start Azahar.");
+#ifdef __linux__
+     // 127 straight away: a library Azahar expects from the system is missing (libjack, libusb).
+     else if (code == 127 && SDL_GetTicks64() - started < 10000) ui.toast("Azahar needs two system libraries. Install them with: sudo apt install libjack-jackd2-0 libusb-1.0-0");
+#endif
+     else { // shows the game under Continue on Home
+      auto prefix = gameSavePrefix(root, path);
+      std::error_code ec;
+      fs::create_directories(fs::path(prefix).parent_path(), ec);
+      std::ofstream(prefix + ".lastplayed") << std::time(nullptr);
+     }
+     SDL_ShowWindow(w);
+     SDL_RaiseWindow(w);
+     SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+     ui.reloadData();
+     ui.select(path);
+     return;
+    }
     auto runner = runnerFor(platform);
     if (runner.empty()) { ui.toast("This console's emulator is not in this build yet."); return; }
     SDL_HideWindow(w);

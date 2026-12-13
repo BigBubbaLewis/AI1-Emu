@@ -79,6 +79,12 @@ if need "$cores/pcsx-rearmed.a"; then
   make -C "$cores/pcsx_rearmed-src" -f Makefile.libretro platform=unix STATIC_LINKING=1 HAVE_PHYSICAL_CDROM=0 -j"$jobs" >"$cores/pcsx-make.log"
   archive "$cores/pcsx_rearmed-src/obj" "$cores/pcsx-rearmed.a" # its static build keeps the .so name on Linux
 fi
+# melonDS (GPL-3.0, its own program): software rendering in the shared runner (no OpenGL), render thread on, no Wi-Fi.
+if need "$cores/melonds.a"; then
+  echo "Building melonDS"; copy_core melonds-libretro
+  make -C "$cores/melonds-libretro-src" platform=unix STATIC_LINKING=1 HAVE_OPENGL=0 HAVE_THREADS=1 HAVE_WIFI=0 JIT_ARCH= -j"$jobs" >"$cores/melonds-make.log"
+  archive "$cores/melonds-libretro-src" "$cores/melonds.a"
+fi
 
 # --- Frontend objects ---------------------------------------------------------
 cxx() { g++ -std=c++17 -O2 -DRETROVERSE_WINDOWS_PREVIEW -DAI1EMU_DESKTOP_NETWORK $sdl_cflags -Ivendor/mgba/src/platform/libretro "$@"; }
@@ -95,7 +101,7 @@ link() { g++ "$@" $sdl_libs -lz -static-libgcc -static-libstdc++; }
 
 # The library downloads box art over HTTPS with the system libcurl (libcurl.so.4).
 link "$work/obj/windows_preview.o" "$work/obj/library_ui.o" "$work/obj/cover_fetch.o" "$work/obj/network.o" "${shared[@]}" -lcurl -o "$bin/ai1emu-library"
-for core in mgba fceumm snes9x genesis-plus-gx pcsx-rearmed; do
+for core in mgba fceumm snes9x genesis-plus-gx pcsx-rearmed melonds; do
   link "$work/obj/core_runner.o" "${shared[@]}" "$cores/$core.a" -o "$bin/cores/$core"
 done
 
@@ -114,6 +120,32 @@ cp vendor/fceumm/Copying "$stage/licenses/FCEUmm-GPL-2.0.txt"
 cp vendor/snes9x/LICENSE "$stage/licenses/Snes9x-LICENSE.txt"
 cp vendor/genesis-plus-gx/LICENSE.txt "$stage/licenses/Genesis-Plus-GX-LICENSE.txt"
 cp vendor/pcsx_rearmed/COPYING "$stage/licenses/PCSX-ReARMed-GPL-2.0.txt"
+cp vendor/melonds-libretro/LICENSE "$stage/licenses/melonDS-GPL-3.0.txt"
+# 3DS: Azahar (GPL-3.0) is a separate app, bundled unmodified from its official release
+# (github.com/azahar-emu/azahar). Put the release files in build/azahar/ (see docs/DESKTOP-3DS.md).
+azv=2127.1; az=build/azahar; azsrc="$az/azahar-unified-source-$azv.tar.xz"
+azahar_notes() {
+  tar -xJf "$azsrc" -O "azahar-unified-source-$azv/LICENSE.txt" >"$stage/licenses/Azahar-GPL-3.0.txt"
+  cat >"$stage/licenses/Azahar-SOURCE.txt" <<NOTE
+Azahar $azv (3DS emulator), unmodified, from https://github.com/azahar-emu/azahar/releases/tag/$azv
+Its complete corresponding source is azahar-unified-source-$azv.tar.xz, published with
+this AI1 Emu release and at that address. The licenses of the libraries it bundles are
+in that archive (externals/ and dist/).
+NOTE
+}
+if [ -f "$az/azahar.AppImage" ] && [ -f "$azsrc" ]; then
+  # Unpacked from the AppImage (no FUSE needed to run it); its file system starts after the ELF part.
+  off=$(python3 - "$az/azahar.AppImage" <<'PY'
+import struct, sys
+h = open(sys.argv[1], 'rb').read(64)
+shoff, = struct.unpack_from('<Q', h, 0x28); shentsize, shnum = struct.unpack_from('<HH', h, 0x3A)
+print(shoff + shentsize * shnum)
+PY
+)
+  unsquashfs -q -n -o "$off" -d "$stage/azahar" "$az/azahar.AppImage" >/dev/null
+  [ -x "$stage/azahar/AppRun" ] || { echo "Azahar unpack failed"; exit 1; }
+  azahar_notes
+else echo "warning: Azahar is not in build/azahar; this package cannot open 3DS games"; fi
 cat >"$stage/ai1emu" <<'EOF'
 #!/bin/sh
 # Starts AI1 Emu. Library, saves and settings live in
@@ -124,7 +156,7 @@ app="$(cd "$(dirname "$0")" && pwd)"
 if [ -e "$app/portable" ]; then home="$app/userdata"
 else home="${AI1EMU_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/ai1emu}"; fi
 mkdir -p "$home/data/roms" "$home/data/saves" "$home/data/artwork-cache" "$home/screenshots"
-for console in gba gb gbc nes snes genesis sms gg segacd ps1; do mkdir -p "$home/data/roms/$console"; done
+for console in gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds; do mkdir -p "$home/data/roms/$console"; done
 ln -sfn "$app/romfs" "$home/romfs"
 # Windows carry the class "ai1emu", matched by a menu entry with the logo, so docks and
 # taskbars show the AI1 Emu icon. The entry is (re)written with this folder's paths.
@@ -140,14 +172,16 @@ cat >"$stage/README.txt" <<EOF
 AI1 Emu $version - Linux preview (x86_64)
 
 Plays Game Boy Advance, Game Boy, Game Boy Color, NES, SNES, Genesis / Mega Drive,
-Master System and Game Gear games with the AI1 Emu interface and in-game menu
-(save states, rewind, fast forward, cheats). DS, DSi, N64 and 3DS are not in the
-Linux build yet. This is a preview: expect rough edges.
+Master System, Game Gear, Sega CD, PlayStation and DS games with the AI1 Emu
+interface and in-game menu (save states, rewind, fast forward, cheats).
+3DS games open in Azahar, a separate 3DS emulator included in the azahar folder;
+close Azahar to come back to the library. They must be decrypted (.3ds, .cci, .cxi).
+DSi and N64 are not in the Linux build yet. This is a preview: expect rough edges.
 
 Run:      ./ai1emu            (./ai1emu --fullscreen starts fullscreen; F11 toggles it)
 Portable: create an empty file named "portable" next to ai1emu to keep games, saves
           and settings in the "userdata" folder beside it (e.g. on a USB drive).
-Games:    ~/.local/share/ai1emu/data/roms/<console>/   (gba gb gbc nes snes genesis sms gg segacd ps1)
+Games:    ~/.local/share/ai1emu/data/roms/<console>/   (gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds)
           Use your own legally obtained game files; none are included.
 Saves:    ~/.local/share/ai1emu/data/saves
 Keys:     arrows move, A or Enter = A, B or Esc = B, X, Y, Q/E = L/R, 1/2 = ZL/ZR,

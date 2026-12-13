@@ -880,7 +880,11 @@ void GameSession::drawPane(int x, int y, int w, int h) {
   if (opt.n64 || opt.triggerButtons) { shortcuts.push_back({"- ZR", "Quick save to Slot 1"}); shortcuts.push_back({"- ZL", "Quick load Slot 1"}); }
   else { shortcuts.push_back({"ZR", "Quick save to Slot 1"}); shortcuts.push_back({"ZL", "Quick load Slot 1"}); }
   if (opt.hotkeys) { shortcuts.push_back({"R3", settings.ffToggle ? "Fast forward on / off" : "Hold to fast forward"}); if (opt.rewind) shortcuts.push_back({"L3", "Hold to rewind"}); }
-  if (opt.dualScreen) { shortcuts.push_back({"R stick", "Move the touch cursor"}); shortcuts.push_back({"R3", "Touch the bottom screen"}); shortcuts.push_back({"L3", "Change the screen layout"}); }
+  if (opt.dualScreen) {
+   // The stick cursor needs a controller; with only a keyboard the mouse is the stylus.
+   if (ui::controllerConnected) { shortcuts.push_back({"R stick", "Move the touch cursor"}); shortcuts.push_back({"R3", "Touch the bottom screen"}); }
+   shortcuts.push_back({"L3", "Change the screen layout"});
+  }
 #ifdef __SWITCH__
   shortcuts.push_back({"Touch", opt.dualScreen ? "Use the bottom screen directly" : "Tap the top-right corner for the menu"});
 #else

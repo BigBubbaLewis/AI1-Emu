@@ -356,6 +356,7 @@ std::string keyLabel(const std::string& padLabel) {
  if (!keyboardHints) return padLabel;
  if (padLabel == "+ -") return "Tab";
  if (padLabel == "Touch") return "Click";
+ if (padLabel.size() > 6 && padLabel.compare(padLabel.size() - 6, 6, " stick") == 0) return padLabel; // no key moves a stick
  static const std::pair<const char*, const char*> keys[] = {
   {"A", "Enter"}, {"B", "Esc"}, {"L", "Q"}, {"R", "E"}, {"ZL", "1"}, {"ZR", "2"}, {"+", "="}, {"L3", "3"}, {"R3", "4"}, {"D-pad", "Arrows"}};
  std::string out, word;
