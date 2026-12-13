@@ -37,7 +37,7 @@ Use the complete package for a fresh installation. The standard in-app update ch
 
 The v0.5 builds described below (latest: test build 0.5.17) are on a private test channel and are not a public release yet. See [known issues](docs/KNOWN-ISSUES.md).
 
-**PC previews (0.5.17, pre-releases):** [Windows 10/11 (64-bit)](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-windows-preview.4) and [Linux (x86_64)](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-linux-preview.3) play GBA, GB, GBC, NES, SNES, Genesis, Master System, Game Gear, Sega CD and PlayStation games with the same library and in-game menu (Sega CD and PlayStation are new and only checked with test programs). They are developed in the [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux) and are not Switch builds or stable releases.
+**PC previews (0.5.17, pre-releases):** [Windows 10/11 (64-bit)](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-windows-preview.5) and [Linux (x86_64)](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-linux-preview.4) play GBA, GB, GBC, NES, SNES, Genesis, Master System, Game Gear, Sega CD, PlayStation and DS games with the same library and in-game menu, and open 3DS games in a bundled copy of the Azahar emulator. Sega CD and PlayStation are only checked with test programs; DS and 3DS are new, with scripted checks on one Windows PC and DS below full speed in a Linux test under WSL (no hands-on play yet). They are developed in the [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux) and are not Switch builds or stable releases.
 
 ## Install
 
@@ -126,13 +126,13 @@ The v0.5.0 app and all five companion NROs compile with devkitA64 GCC 16.1.0, an
 
 ### Linux preview
 
-A Linux build plays GBA, GB, GBC (mGBA), NES (FCEUmm), SNES (Snes9x) and Genesis, Master System and Game Gear (Genesis Plus GX) games with the same library and in-game menu, using keyboard, mouse or game controllers. DS, DSi, N64 and 3DS are not in the Linux build yet. A [Windows preview](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-windows-preview.4) with the same consoles is built from the AI1-Emu-Linux repository. As on Switch, each emulator is a separate runner program (`source/core_runner.cpp` linked with one core), so cores with different licenses are never linked together. Package it on Linux or WSL with `sudo apt install build-essential cmake rsync libsdl2-dev libcurl4-openssl-dev` (Ubuntu) and
+A Linux build plays GBA, GB, GBC (mGBA), NES (FCEUmm), SNES (Snes9x) and Genesis, Master System and Game Gear (Genesis Plus GX) games with the same library and in-game menu, using keyboard, mouse or game controllers. Sega CD, PlayStation and DS also play, and 3DS games open in a bundled Azahar; DSi and N64 are not in the Linux build yet. A [Windows preview](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-windows-preview.5) with the same consoles is built from the AI1-Emu-Linux repository. As on Switch, each emulator is a separate runner program (`source/core_runner.cpp` linked with one core), so cores with different licenses are never linked together. Package it on Linux or WSL with `sudo apt install build-essential cmake rsync libsdl2-dev libcurl4-openssl-dev` (Ubuntu) and
 
 ```sh
 bash scripts/build-linux-desktop.sh
 ```
 
-It writes `build/linux-desktop/AI1-Emu-v<version>-Linux-Preview-x86_64.tar.gz`; extract it and run `./ai1emu`. The 0.5.17 package is published as a preview pre-release (not a stable release) in the [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-linux-preview.3); it needs glibc 2.38 or newer and libcurl. Games go in `~/.local/share/ai1emu/data/roms/<console>/`, where saves and settings are kept too. In a game, Tab (or = and − together) opens the menu.
+It writes `build/linux-desktop/AI1-Emu-v<version>-Linux-Preview-x86_64.tar.gz`; extract it and run `./ai1emu`. The 0.5.17 package is published as a preview pre-release (not a stable release) in the [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-linux-preview.4); it needs glibc 2.38 or newer and libcurl. Games go in `~/.local/share/ai1emu/data/roms/<console>/`, where saves and settings are kept too. In a game, Tab (or = and − together) opens the menu.
 
 Desktop additions in the Linux build:
 
