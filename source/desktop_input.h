@@ -48,6 +48,8 @@ inline uint32_t keyboardBits() {
 }
 
 constexpr int stickDeadzone = 16000;
+// The left stick also works as the D-pad, except where a game reads the stick itself (N64).
+inline bool& stickAsDpad() { static bool on = true; return on; }
 
 inline uint32_t controllerBits() {
  uint32_t bits = 0;
@@ -61,6 +63,7 @@ inline uint32_t controllerBits() {
   if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > stickDeadzone) bits |= pad::ZL;
   if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > stickDeadzone) bits |= pad::ZR;
   int x = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTX), y = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_LEFTY);
+  if (!stickAsDpad()) continue;
   if (x < -stickDeadzone) bits |= pad::Left;
   if (x > stickDeadzone) bits |= pad::Right;
   if (y < -stickDeadzone) bits |= pad::Up;

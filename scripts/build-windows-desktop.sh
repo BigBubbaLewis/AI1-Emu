@@ -98,6 +98,12 @@ if need "$cores/melonds.a"; then
   coremake -C "$cores/melonds-libretro-src" STATIC_LINKING=1 HAVE_OPENGL=0 HAVE_THREADS=1 HAVE_WIFI=0 JIT_ARCH= >"$cores/melonds-make.log"
   archive "$cores/melonds-libretro-src" "$cores/melonds.a"
 fi
+# Mupen64Plus-Next (GPL-2.0, its own program): GLideN64 on OpenGL, HLE RSP, x86-64 recompiler (needs nasm).
+if need "$cores/mupen64plus-next.a"; then
+  echo "Building Mupen64Plus-Next"; copy_core mupen64plus-next
+  coremake -C "$cores/mupen64plus-next-src" MSYSTEM=MINGW64 STATIC_LINKING=1 WITH_DYNAREC=x86_64 HAVE_PARALLEL_RSP=0 HAVE_PARALLEL_RDP=0 HAVE_THR_AL=0 LLE=0 >"$cores/n64-make.log"
+  archive "$cores/mupen64plus-next-src" "$cores/mupen64plus-next.a"
+fi
 
 # --- Windows resources: UTF-8 file names (manifest) ---------------------------------
 # activeCodePage UTF-8 (Windows 10 1903 and later) lets the app's narrow-string file
@@ -122,7 +128,7 @@ printf '1 24 "app.manifest"\n1 ICON "ai1emu.ico"\n' >"$work/obj/app.rc"
 
 # --- Frontend objects -----------------------------------------------------------------
 cxx() { "$CXX" -std=c++17 -O2 -DRETROVERSE_WINDOWS_PREVIEW -DAI1EMU_DESKTOP_NETWORK -DAI1EMU_WINDOWS_GAMES $sdl_cflags -Ivendor/mgba/src/platform/libretro "$@"; }
-front=(windows_preview library_ui ui_kit app_data game_session online_cheats game_database platform_library core_runner cover_fetch network)
+front=(windows_preview library_ui ui_kit app_data game_session online_cheats game_database platform_library core_runner n64_runner n64_video cover_fetch network)
 pids=()
 for s in "${front[@]}"; do
   if [ ! -f "$work/obj/$s.o" ] || [ "source/$s.cpp" -nt "$work/obj/$s.o" ] || [ -n "$(find source -name '*.h' -newer "$work/obj/$s.o" -print -quit)" ]; then
@@ -137,6 +143,7 @@ link "$work/obj/windows_preview.o" "$work/obj/library_ui.o" "$work/obj/cover_fet
 for core in mgba fceumm snes9x genesis-plus-gx pcsx-rearmed melonds; do
   link "$work/obj/core_runner.o" "${shared[@]}" "$cores/$core.a" "$work/obj/app-res.o" -lpsapi -o "$bin/cores/$core.exe"
 done
+link "$work/obj/n64_runner.o" "$work/obj/n64_video.o" "${shared[@]}" "$cores/mupen64plus-next.a" "$work/obj/app-res.o" -lopengl32 -lpsapi -o "$bin/cores/mupen64plus-next.exe"
 
 # --- Package --------------------------------------------------------------------------
 pkg="AI1-Emu-v$version-Windows-Preview-x64"
@@ -144,7 +151,7 @@ stage="$work/stage/$pkg"; rm -rf "$work/stage"; mkdir -p "$stage/licenses" "$sta
 cp "$bin/AI1Emu.exe" "$stage/"
 cp "$bin"/cores/*.exe "$stage/cores/"
 cp -r romfs "$stage/romfs"
-for c in gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds; do mkdir -p "$stage/data/roms/$c"; done
+for c in gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64; do mkdir -p "$stage/data/roms/$c"; done
 cp licenses/AI1-MIT.txt licenses/SDL2-LICENSE.txt licenses/zlib-LICENSE.txt licenses/*OFL*.txt licenses/DejaVu-LICENSE.txt \
    licenses/DATABASE-ATTRIBUTION.txt licenses/libretro-database-LICENSE.txt "$stage/licenses/"
 cp vendor/mgba/LICENSE "$stage/licenses/mGBA-MPL-2.0.txt"
@@ -153,6 +160,7 @@ cp vendor/snes9x/LICENSE "$stage/licenses/Snes9x-LICENSE.txt"
 cp vendor/genesis-plus-gx/LICENSE.txt "$stage/licenses/Genesis-Plus-GX-LICENSE.txt"
 cp vendor/pcsx_rearmed/COPYING "$stage/licenses/PCSX-ReARMed-GPL-2.0.txt"
 cp vendor/melonds-libretro/LICENSE "$stage/licenses/melonDS-GPL-3.0.txt"
+cp vendor/mupen64plus-next/LICENSE "$stage/licenses/Mupen64Plus-Next-GPL-2.0.txt"
 # 3DS: Azahar (GPL-3.0) is a separate app, bundled unmodified from its official release
 # (github.com/azahar-emu/azahar). Put the release files in build/azahar/ (see docs/DESKTOP-3DS.md).
 azv=2127.1; az=build/azahar; azsrc="$az/azahar-unified-source-$azv.tar.xz"
@@ -189,14 +197,14 @@ sed 's/$/\r/' >"$stage/README.txt" <<EOF
 AI1 Emu $version - Windows preview (64-bit)
 
 Plays Game Boy Advance, Game Boy, Game Boy Color, NES, SNES, Genesis / Mega Drive,
-Master System, Game Gear, Sega CD, PlayStation and DS games with the AI1 Emu
+Master System, Game Gear, Sega CD, PlayStation, DS and N64 games with the AI1 Emu
 interface and in-game menu (save states, rewind, fast forward, cheats).
 3DS games open in Azahar, a separate 3DS emulator included in the azahar folder;
 close Azahar to come back to the library. They must be decrypted (.3ds, .cci, .cxi).
-DSi and N64 are not in the Windows build yet. This is a preview: expect rough edges.
+DSi is not in the Windows build. This is a preview: expect rough edges.
 
 Run:    AI1Emu.exe   (F11 toggles fullscreen; AI1Emu.exe --fullscreen starts fullscreen)
-Games:  data\\roms\\<console>\\   (gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds), or drag a folder of
+Games:  data\\roms\\<console>\\   (gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64), or drag a folder of
         games onto the library window. Use your own legally obtained game files; none
         are included.
 Saves:  data\\saves   - everything stays in this folder, so it can live on a USB drive.

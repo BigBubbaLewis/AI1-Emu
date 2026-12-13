@@ -13,6 +13,7 @@ public:
  void status(const char* message);
  // In-game menu support: draw with overlayRenderer(), then showOverlay() puts it on screen.
  SDL_Renderer* overlayRenderer()const{return statusRenderer;}
+ SDL_Surface* overlaySurface()const{return statusSurface;}
  void showOverlay();
  // Copies the last presented game picture (for save-state pictures and the menu background).
  bool grab(std::vector<Uint32>& argb,int& w,int& h);

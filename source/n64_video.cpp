@@ -7,7 +7,11 @@ bool N64Video::open(bool coreProfile,std::string& error){
  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,coreProfile?SDL_GL_CONTEXT_PROFILE_CORE:SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3);
  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,1);SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE,8);
- window=SDL_CreateWindow("AI1 Emu - Nintendo 64",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1280,720,SDL_WINDOW_OPENGL|SDL_WINDOW_SHOWN);
+ window=SDL_CreateWindow("AI1 Emu - Nintendo 64",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1280,720,SDL_WINDOW_OPENGL|SDL_WINDOW_SHOWN
+#ifndef __SWITCH__
+  |SDL_WINDOW_RESIZABLE
+#endif
+  );
  if(!window||(context=SDL_GL_CreateContext(window))==nullptr){error=SDL_GetError();close();return false;}
  SDL_GL_MakeCurrent(window,context);SDL_GL_SetSwapInterval(0);
 #define LOAD(name) name=reinterpret_cast<decltype(name)>(SDL_GL_GetProcAddress("gl" #name));if(!name){error="Missing OpenGL function gl" #name;close();return false;}

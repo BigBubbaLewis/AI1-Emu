@@ -868,12 +868,13 @@ void GameSession::drawPane(int x, int y, int w, int h) {
   for (auto& b : opt.gameButtons) {
    static const char* pads[] = {"B", "Y", "-", "+", "", "", "", "", "A", "X", "L", "R", "ZL", "ZR"};
    if (b.first >= 4 && b.first <= 7) { /* libretro up, down, left, right */ if (!dpad) buttons.insert(buttons.begin(), {"D-pad", "Move"}); dpad = true; continue; }
-   if (b.first >= 14 || (b.first >= 12 && !opt.triggerButtons)) continue; // not played from this controller
+   if (b.first >= 14 || (b.first >= 12 && !opt.triggerButtons && !opt.n64)) continue; // not played from this controller
    buttons.push_back({pads[b.first], b.second});
   }
+  if (opt.n64) { buttons.insert(buttons.begin(), {"R stick", "C buttons"}); buttons.insert(buttons.begin(), {"L stick", "Analog stick"}); }
   { // same order for every console: D-pad, face buttons, shoulders, then Start and Select
-   static const char* order[] = {"D-pad", "A", "B", "X", "Y", "L", "R", "ZL", "ZR", "+", "-"};
-   auto rank = [](const Row& r) { for (int i = 0; i < 11; ++i) if (r.first == order[i]) return i; return 11; };
+   static const char* order[] = {"D-pad", "L stick", "R stick", "A", "B", "X", "Y", "L", "R", "ZL", "ZR", "+", "-"};
+   auto rank = [](const Row& r) { for (int i = 0; i < 13; ++i) if (r.first == order[i]) return i; return 13; };
    std::stable_sort(buttons.begin(), buttons.end(), [&](const Row& a, const Row& b) { return rank(a) < rank(b); });
   }
   std::vector<Row> shortcuts = {{"+ -", keys ? "Open this menu" : "Press together to open this menu"}};
@@ -897,6 +898,13 @@ void GameSession::drawPane(int x, int y, int w, int h) {
    for (size_t i = 0; i < rows.size(); ++i) {
     int rx = cx + int(i % 2) * (colW + 20), rowY = ry + int(i / 2) * 44;
     std::string chip = rows[i].first == "Mouse" ? std::string("Click") : rows[i].first == "D-pad" && !keys ? std::string("D-pad") : chipText(rows[i].first);
+#ifndef __SWITCH__
+    // N64 on a keyboard: arrows tilt the analog stick, I J K L are the C buttons.
+    if (opt.n64 && keys && (rows[i].first == "L stick" || rows[i].first == "R stick")) {
+     chip = rows[i].first == "L stick" ? "Arrows" : "I J K L";
+     if (ui::controllerConnected) chip += " / " + rows[i].first;
+    }
+#endif
     int kw = std::max(44, p.measure(chip, 14, ui::Heavy) + 22);
     p.round(rx, rowY, kw, 32, 16, t.btn);
     p.text(chip, rx, rowY + 8, 14, t.btnText, ui::Heavy, kw, ui::AlignCenter);

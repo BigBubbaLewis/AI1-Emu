@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT - AI1 Emu contributors, 2026.
 // Dedicated hardware-rendered N64 runner; existing software core runner is unchanged.
+#ifdef __SWITCH__
 #include <switch.h>
+#else
+#include "host_switch.h"
+#endif
 #include <SDL.h>
 #include <libretro.h>
 #include "platform_library.h"
@@ -25,11 +29,35 @@
 #include <cmath>
 extern "C" int ai1_n64_prepare_jit(void);
 extern "C" void ai1_n64_release_jit(void);
+#ifndef __SWITCH__
+// On PC the recompiler allocates its own executable memory.
+extern "C" int ai1_n64_prepare_jit(void){return 1;}
+extern "C" void ai1_n64_release_jit(void){}
+// A keyboard has no sticks: arrows tilt the analog stick fully and I J K L are the C buttons
+// (the right stick), so the arrows do not also press the N64 D-pad.
+static void keyboardSticks(uint64_t& buttons,HidAnalogStickState* s){const Uint8* k=SDL_GetKeyboardState(nullptr);
+ auto axis=[&](SDL_Scancode neg,SDL_Scancode pos){return (k[pos]?32767:0)-(k[neg]?32767:0);};
+ int lx=axis(SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT),ly=axis(SDL_SCANCODE_DOWN,SDL_SCANCODE_UP),cx=axis(SDL_SCANCODE_J,SDL_SCANCODE_L),cy=axis(SDL_SCANCODE_K,SDL_SCANCODE_I);
+ if(lx||ly){s[0]={lx,ly};}if(cx||cy){s[1]={cx,cy};}
+ uint64_t arrows=0;if(k[SDL_SCANCODE_UP])arrows|=HidNpadButton_Up;if(k[SDL_SCANCODE_DOWN])arrows|=HidNpadButton_Down;if(k[SDL_SCANCODE_LEFT])arrows|=HidNpadButton_Left;if(k[SDL_SCANCODE_RIGHT])arrows|=HidNpadButton_Right;
+ buttons&=~arrows;}
+#endif
 namespace fs=std::filesystem;
 static N64Video graphics;static retro_hw_render_callback hardware{};static bool jit=false;static SDL_AudioDeviceID audio;static PadState padState,abortPad;
-static uint64_t held;static HidAnalogStickState sticks[2];static unsigned pixel=RETRO_PIXEL_FORMAT_0RGB1555;static Platform platform=Platform::Unknown;
+static uint64_t held,gameHeld;static HidAnalogStickState sticks[2];static unsigned pixel=RETRO_PIXEL_FORMAT_0RGB1555;static Platform platform=Platform::Unknown;
 static std::string root,systemDir,saveDir,prefix;static std::map<std::string,std::string> options;
 static bool quit=false,running=false;static double fps=60,aspect=0;static GameSession* session=nullptr;static std::vector<int16_t> audioScratch;
+#ifndef __SWITCH__
+// Timing for the desktop test hook: time spent in retro_run and wall time since the first frame.
+static double runSeconds=0,runStarted=0,firstFrameAt=0,runMax=0,presentGapMax=0,lastPresent=0;static unsigned runSlow=0,gapsLate=0;
+static double clockNow(){return double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();}
+#define RUN_START (runStarted=clockNow(),firstFrameAt=firstFrameAt>0?firstFrameAt:runStarted)
+#define RUN_END (runEnd())
+static void runEnd(){double t=clockNow()-runStarted;runSeconds+=t;runMax=std::max(runMax,t);if(t>1.0/60)++runSlow;double now=clockNow();if(lastPresent>0){double g=now-lastPresent;presentGapMax=std::max(presentGapMax,g);if(g>.025)++gapsLate;}lastPresent=now;}
+#else
+#define RUN_START ((void)0)
+#define RUN_END ((void)0)
+#endif
 static std::string logPath,abortError;static Uint64 frameStarted=0,lastAbortPoll=0;
 static void logMessage(enum retro_log_level,const char* fmt,...){FILE* f=logPath.empty()?nullptr:fopen(logPath.c_str(),"a");if(!f)return;va_list args;va_start(args,fmt);vfprintf(f,fmt,args);va_end(args);fclose(f);}
 static void phase(const char* title){logMessage(RETRO_LOG_INFO,"%llu ms: %s\n",(unsigned long long)SDL_GetTicks64(),title);graphics.status(title);}
@@ -78,7 +106,7 @@ static void sample(int16_t a,int16_t b){int16_t v[]={a,b};samples(v,1);}
 static int16_t input(unsigned port,unsigned device,unsigned index,unsigned id){if(port||(session&&session->menuOpen()))return 0;
  if(device==RETRO_DEVICE_ANALOG&&index<2){int v=id==RETRO_DEVICE_ID_ANALOG_X?sticks[index].x:-sticks[index].y;return int16_t(std::clamp(v,-32767,32767));}
  if(device!=RETRO_DEVICE_JOYPAD)return 0;
- uint64_t key=0;switch(id){case RETRO_DEVICE_ID_JOYPAD_B:key=HidNpadButton_A;break;case RETRO_DEVICE_ID_JOYPAD_Y:key=HidNpadButton_B;break;case RETRO_DEVICE_ID_JOYPAD_START:key=HidNpadButton_Plus;break;case RETRO_DEVICE_ID_JOYPAD_UP:key=HidNpadButton_Up;break;case RETRO_DEVICE_ID_JOYPAD_DOWN:key=HidNpadButton_Down;break;case RETRO_DEVICE_ID_JOYPAD_LEFT:key=HidNpadButton_Left;break;case RETRO_DEVICE_ID_JOYPAD_RIGHT:key=HidNpadButton_Right;break;case RETRO_DEVICE_ID_JOYPAD_L:key=HidNpadButton_L;break;case RETRO_DEVICE_ID_JOYPAD_R:key=HidNpadButton_R;break;case RETRO_DEVICE_ID_JOYPAD_L2:if(!(held&HidNpadButton_Minus))key=HidNpadButton_ZL;break;}return key&&(held&key)?1:0;}
+ uint64_t key=0;switch(id){case RETRO_DEVICE_ID_JOYPAD_B:key=HidNpadButton_A;break;case RETRO_DEVICE_ID_JOYPAD_Y:key=HidNpadButton_B;break;case RETRO_DEVICE_ID_JOYPAD_START:key=HidNpadButton_Plus;break;case RETRO_DEVICE_ID_JOYPAD_UP:key=HidNpadButton_Up;break;case RETRO_DEVICE_ID_JOYPAD_DOWN:key=HidNpadButton_Down;break;case RETRO_DEVICE_ID_JOYPAD_LEFT:key=HidNpadButton_Left;break;case RETRO_DEVICE_ID_JOYPAD_RIGHT:key=HidNpadButton_Right;break;case RETRO_DEVICE_ID_JOYPAD_L:key=HidNpadButton_L;break;case RETRO_DEVICE_ID_JOYPAD_R:key=HidNpadButton_R;break;case RETRO_DEVICE_ID_JOYPAD_L2:if(!(held&HidNpadButton_Minus))key=HidNpadButton_ZL;break;}return key&&(gameHeld&key)?1:0;}
 static std::vector<char> read(const std::string& p){std::ifstream f(p,std::ios::binary|std::ios::ate);if(!f)return {};auto n=f.tellg();if(n<=0||n>64LL*1024*1024)return {};std::vector<char> out(static_cast<size_t>(n));f.seekg(0);f.read(out.data(),out.size());return f?std::move(out):std::vector<char>{};}
 static std::vector<char> readRom(const std::string& p){
  std::ifstream f(p,std::ios::binary|std::ios::ate);if(!f){abortError="ROM could not be opened.";return {};}
@@ -97,6 +125,9 @@ int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=
  saveDir=root+"saves/n64";
  fs::create_directories(saveDir);fs::create_directories(systemDir);fs::create_directories(fs::path(prefix).parent_path());
  fs::create_directories(root+"logs");logPath=root+"logs/core-"+platformInfo(platform).slug+".log";{std::ofstream log(logPath);log<<"AI1 Emu N64 core launch\nPlatform: "<<platformInfo(platform).slug<<"\nROM: "<<game<<"\nData root: "<<root<<"\nApplet type: "<<int(appletGetAppletType())<<"\n";}
+#ifndef __SWITCH__
+ desktop::stickAsDpad()=false;
+#endif
  padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&padState);padInitializeDefault(&abortPad);hidInitializeTouchScreen();
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO)!=0){returnToLibrary("Core could not initialize SDL.");return 1;}
  std::string glError;if(!graphics.open(false,glError)){returnToLibrary("N64 OpenGL initialization failed: "+glError);SDL_Quit();return 1;}
@@ -113,7 +144,8 @@ int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=
  // While the menu is open the GL framebuffer shows the menu, so pictures come from a copy taken when it opened.
  std::vector<Uint32> pausedFrame;int pausedW=0,pausedH=0;
  hooks.grabFrame=[&](std::vector<Uint32>& argb,int& w,int& h){if(session&&session->menuOpen()){if(pausedFrame.empty())return false;argb=pausedFrame;w=pausedW;h=pausedH;return true;}return graphics.grab(argb,w,h);};
- static CpuBoost boost;SessionOptions opt;opt.n64=true;opt.rewind=false;opt.looks=false;opt.setBoost=[](bool on){boost.set(on);};
+ // Named for the Controls page by the Switch button that plays them (ids as in GameSession).
+ static CpuBoost boost;SessionOptions opt;opt.n64=true;opt.gameButtons={{8,"A"},{0,"B"},{10,"L"},{11,"R"},{12,"Z"},{3,"Start"}};opt.rewind=false;opt.looks=false;opt.setBoost=[](bool on){boost.set(on);};
  GameSession menu(graphics.overlayRenderer(),root,game,platform,prefix,cover,hooks,opt);session=&menu;running=true;
  graphics.stretch=menu.gameplay().screen==2;
  if(resume)menu.loadSlot(0,true);
@@ -127,10 +159,22 @@ int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=
   boost.keep();if(!menu.update(heldBits,downBits,cornerTap))break;
   if(menu.menuOpen()){if(!wasOpen){wasOpen=true;if(audio)SDL_ClearQueuedAudio(audio);pausedFrame.clear();if(graphics.grab(pausedFrame,pausedW,pausedH)){if(pausedTexture)SDL_DestroyTexture(pausedTexture);pausedTexture=SDL_CreateTexture(graphics.overlayRenderer(),SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STATIC,pausedW,pausedH);if(pausedTexture)SDL_UpdateTexture(pausedTexture,nullptr,pausedFrame.data(),pausedW*4);}}menu.drawMenu(drawPaused);graphics.showOverlay();SDL_Delay(8);next=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();continue;}
   if(wasOpen){wasOpen=false;graphics.stretch=menu.gameplay().screen==2;}
-  sticks[0]=padGetStickPos(&padState,0);sticks[1]=padGetStickPos(&padState,1);
+  sticks[0]=padGetStickPos(&padState,0);sticks[1]=padGetStickPos(&padState,1);gameHeld=held;
+#ifndef __SWITCH__
+  keyboardSticks(gameHeld,sticks);
+#endif
 
 
-  double now=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();if(now<next){SDL_Delay(1);continue;}int count=menu.framesThisLoop();for(int i=0;i<count;++i){frameStarted=SDL_GetTicks64();retro_run();frameStarted=0;menu.afterFrame();if(frames<2)logMessage(RETRO_LOG_INFO,"Frame %u returned\n",frames);if(++frames%300==0)persist();}next+=1.0/fps;if(now-next>.15)next=now+1.0/fps;
+  double now=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();if(now<next){SDL_Delay(1);continue;}int count=menu.framesThisLoop();for(int i=0;i<count;++i){frameStarted=SDL_GetTicks64();RUN_START;retro_run();RUN_END;frameStarted=0;menu.afterFrame();if(frames<2)logMessage(RETRO_LOG_INFO,"Frame %u returned\n",frames);if(++frames%300==0)persist();}next+=1.0/fps;if(now-next>.15)next=now+1.0/fps;
+#ifndef __SWITCH__
+  // Desktop test hook: AI1EMU_TEST_FRAMES=N plays N frames, saves the last picture to logs/test-n64.bmp and exits;
+  // with AI1EMU_TEST_MENU=<page> the picture is that in-game menu page instead.
+  {static const unsigned testFrames=[]{const char* v=std::getenv("AI1EMU_TEST_FRAMES");return v?unsigned(std::atoi(v)):0u;}();
+   if(testFrames&&frames>=testFrames){const char* page=std::getenv("AI1EMU_TEST_MENU");std::string out=root+"logs/test-"+platformInfo(platform).slug+".bmp";
+    if(page&&*page&&menu.openMenuOn(page)){menu.drawMenu(drawPaused);SDL_SaveBMP(graphics.overlaySurface(),out.c_str());}
+    else{std::vector<Uint32> px;int w=0,h=0;if(graphics.grab(px,w,h)){if(SDL_Surface* s=SDL_CreateRGBSurfaceWithFormatFrom(px.data(),w,h,32,w*4,SDL_PIXELFORMAT_ARGB8888)){SDL_SaveBMP(s,out.c_str());SDL_FreeSurface(s);}}}
+    double wall=clockNow()-firstFrameAt;logMessage(RETRO_LOG_INFO,"Test frames done: %u, audio device: %s\nTiming: retro_run ms mean %.2f, max %.1f, %u over 16.7 ms; %.1f frames per second over %.1f s (game %.2f fps); gaps over 25 ms: %u, longest %.1f ms\n",frames,audio?"open":"none",runSeconds*1000/frames,runMax*1000,runSlow,frames/wall,wall,fps,gapsLate,presentGapMax*1000);quit=true;}}
+#endif
  }menu.finish(true);boost.set(false);session=nullptr;running=false;if(pausedTexture)SDL_DestroyTexture(pausedTexture);persist();retro_unload_game();}else if(!quit)failure="Game could not be loaded. Check firmware and logs/core-"+std::string(platformInfo(platform).slug)+".log";
  if(!abortError.empty())failure=abortError;logMessage(RETRO_LOG_INFO,"Exiting core: %s\n",failure.c_str());
  if(hardware.context_destroy)hardware.context_destroy();retro_deinit();ai1_n64_release_jit();if(audio)SDL_CloseAudioDevice(audio);graphics.close();SDL_Quit();romfsExit();returnToLibrary(failure);return loaded?0:1;
