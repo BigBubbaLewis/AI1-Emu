@@ -350,13 +350,14 @@ void Painter::gradient(int x, int y, int w, int h, SDL_Color top, SDL_Color bott
 }
 
 bool keyboardHints = false;
+bool controllerConnected = true;
 
 std::string keyLabel(const std::string& padLabel) {
  if (!keyboardHints) return padLabel;
  if (padLabel == "+ -") return "Tab";
  if (padLabel == "Touch") return "Click";
  static const std::pair<const char*, const char*> keys[] = {
-  {"A", "Enter"}, {"B", "Esc"}, {"L", "Q"}, {"R", "E"}, {"ZL", "1"}, {"ZR", "2"}, {"+", "="}, {"L3", "3"}, {"R3", "4"}};
+  {"A", "Enter"}, {"B", "Esc"}, {"L", "Q"}, {"R", "E"}, {"ZL", "1"}, {"ZR", "2"}, {"+", "="}, {"L3", "3"}, {"R3", "4"}, {"D-pad", "Arrows"}};
  std::string out, word;
  auto flush = [&] {
   if (word.empty()) return;

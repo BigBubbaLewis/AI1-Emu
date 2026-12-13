@@ -22,6 +22,8 @@ namespace ui {
 // Desktop builds turn this on while the keyboard is in use, so on-screen hints name
 // keys (Enter, Esc, Q, E, ...) instead of controller buttons. Off on Switch.
 extern bool keyboardHints;
+// A game controller is plugged in (always true on Switch). Without one, desktop hints use key names only.
+extern bool controllerConnected;
 // The label to show for a controller label such as "A", "ZL" or "+ -" (space-separated
 // labels are translated one by one; "+ -" together becomes "Tab").
 std::string keyLabel(const std::string& padLabel);

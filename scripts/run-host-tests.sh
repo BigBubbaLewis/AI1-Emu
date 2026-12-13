@@ -19,10 +19,11 @@ run() { echo "== $1"; "$OUT/$1.exe"; }
 for t in platform_test library_duplicates_test update_manifest_test core_list_test disc_detect_test; do
  "${CXX[@]}" -DSDL_MAIN_HANDLED tests/$t.cpp source/platform_library.cpp -L"$MINGW/lib" -lSDL2 -o "$OUT/$t.exe"
 done
+"${CXX[@]}" -DSDL_MAIN_HANDLED tests/nearby_cover_test.cpp source/game_database.cpp source/platform_library.cpp -L"$MINGW/lib" -lSDL2 -o "$OUT/nearby_cover_test.exe"
 cp "$MINGW/bin/SDL2.dll" "$OUT/" 2>/dev/null || true
 for dll in zlib1.dll libwinpthread-1.dll; do [ -f "$MINGW/bin/$dll" ] && cp "$MINGW/bin/$dll" "$OUT/"; done
 export PATH="$PWD/$OUT:$PATH"
-for t in touch_test yellow_artwork_test ui_storage_test game_session_test platform_test library_duplicates_test update_manifest_test core_list_test disc_detect_test; do run $t; done
+for t in touch_test yellow_artwork_test ui_storage_test game_session_test platform_test library_duplicates_test update_manifest_test core_list_test disc_detect_test nearby_cover_test; do run $t; done
 for t in safe_file_test update_install_test ds_audio_test audio_resample_test; do
  "${CXX[@]}" tests/$t.cpp "${LIBS[@]}" -o "$OUT/$t.exe"
  run "$t"

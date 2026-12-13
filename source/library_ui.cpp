@@ -11,7 +11,9 @@
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
+#include <cstring>
 #include <fstream>
+#include <vector>
 #include <functional>
 namespace fs = std::filesystem;
 using ui::Icon;
@@ -247,6 +249,30 @@ std::string LibraryUI::coverFor(const std::string& p) {
    if (found >= 0) return paths[p] = dir + it->second[size_t(found)];
   }
  }
+ #ifdef RETROVERSE_WINDOWS_PREVIEW
+ // A picture beside the game file (a folder of games with their covers or icons), matched
+ // loosely by name: "Pokemon_Black_2.ico" for "Pokemon - Black Version 2 (USA, Europe).nds".
+ {
+  static std::map<std::string, std::vector<std::string>> nearby; // folder -> picture names (no extension)
+  std::string dir = fs::u8path(p).parent_path().u8string();
+  if (!dir.empty()) {
+   dir += "/";
+   auto it = nearby.find(dir);
+   if (it == nearby.end()) {
+    std::vector<std::string> list;
+    std::error_code ec;
+    for (fs::directory_iterator d(fs::u8path(dir), ec), end; !ec && d != end; d.increment(ec)) {
+     if (!d->is_regular_file(ec)) continue;
+     auto ext = lower(d->path().extension().string());
+     if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".ico") list.push_back(d->path().stem().u8string());
+    }
+    it = nearby.emplace(dir, std::move(list)).first;
+   }
+   int found = matchNearbyPicture({stem(p), gameTitle(p)}, it->second);
+   if (found >= 0) return paths[p] = dir + it->second[size_t(found)];
+  }
+ }
+#endif
  if (platform == Platform::GBA && name == "Metroid - Zero Mission (USA, Australia)") name = "Metroid - Zero Mission (USA)";
  if (platform == Platform::GBA && cachedImageAvailable(base + "artwork-cache/" + name)) return paths[p] = base + "artwork-cache/" + name;
  if ((platform == Platform::GB || platform == Platform::GBC) && !cachedImageAvailable(base + "artwork-cache/" + slug + "/" + name)) {
@@ -256,17 +282,42 @@ std::string LibraryUI::coverFor(const std::string& p) {
  return paths[p] = base + "artwork-cache/" + slug + "/" + name;
 }
 
+// Decodes a cover picture to RGBA (free with stbi_image_free). Windows icons (.ico) use their
+// largest embedded PNG, which is how modern icons store their 256 px picture.
+static unsigned char* decodePicture(const std::string& name, int& w, int& h) {
+ std::ifstream file(fs::u8path(name), std::ios::binary | std::ios::ate);
+ if (!file) return nullptr;
+ auto size = file.tellg();
+ if (size <= 0 || size > 8 * 1024 * 1024) return nullptr;
+ std::vector<unsigned char> bytes(static_cast<size_t>(size));
+ file.seekg(0);
+ if (!file.read(reinterpret_cast<char*>(bytes.data()), size)) return nullptr;
+ const unsigned char* data = bytes.data();
+ size_t length = bytes.size();
+ auto u16 = [&](size_t at) { return unsigned(data[at] | data[at + 1] << 8); };
+ auto u32 = [&](size_t at) { return size_t(data[at] | data[at + 1] << 8 | data[at + 2] << 16 | size_t(data[at + 3]) << 24); };
+ if (length >= 6 && u16(0) == 0 && u16(2) == 1) { // icon directory
+  size_t best = 0, bestArea = 0;
+  for (unsigned i = 0, n = u16(4); i < n && 6 + 16 * (i + 1) <= length; ++i) {
+   size_t entry = 6 + 16 * i, bytesHere = u32(entry + 8), offset = u32(entry + 12);
+   if (offset >= length || bytesHere > length - offset || bytesHere < 8 || std::memcmp(data + offset, "\x89PNG", 4) != 0) continue;
+   size_t side = data[entry] ? data[entry] : 256, area = side * (data[entry + 1] ? data[entry + 1] : 256);
+   if (area > bestArea) { bestArea = area; best = entry; }
+  }
+  if (!bestArea) return nullptr;
+  data += u32(best + 12); length = u32(best + 8);
+ }
+ int ch = 0;
+ if (!stbi_info_from_memory(data, int(length), &w, &h, &ch) || w > 4096 || h > 4096) return nullptr;
+ return stbi_load_from_memory(data, int(length), &w, &h, &ch, 4);
+}
+
 LibraryUI::Art LibraryUI::loadImage(const std::string& path, int maxDim) {
  Art a;
  if (!r) return a;
- for (const char* ext : {".png", ".jpg", ".jpeg"}) {
-  std::string name = path + ext;
-  std::ifstream file(name, std::ios::binary | std::ios::ate);
-  if (!file || file.tellg() > 8 * 1024 * 1024) continue;
-  file.close();
-  int ch = 0, w = 0, h = 0;
-  if (!stbi_info(name.c_str(), &w, &h, &ch) || w > 4096 || h > 4096) continue;
-  auto* data = stbi_load(name.c_str(), &w, &h, &ch, 4);
+ for (const char* ext : {".png", ".jpg", ".jpeg", ".ico"}) {
+  int w = 0, h = 0;
+  auto* data = decodePicture(path + ext, w, h);
   if (!data) continue;
   SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(data, w, h, 32, w * 4, SDL_PIXELFORMAT_ABGR8888);
   if (surface) {
@@ -316,14 +367,9 @@ int LibraryUI::artWorker(void* self) {
   }
   Decoded d;
   d.path = path;
-  for (const char* ext : {".png", ".jpg", ".jpeg"}) {
-   std::string name = path + ext;
-   std::ifstream file(name, std::ios::binary | std::ios::ate);
-   if (!file || file.tellg() > 8 * 1024 * 1024) continue;
-   file.close();
-   int ch = 0, w = 0, h = 0;
-   if (!stbi_info(name.c_str(), &w, &h, &ch) || w > 4096 || h > 4096) continue;
-   unsigned char* data = stbi_load(name.c_str(), &w, &h, &ch, 4);
+  for (const char* ext : {".png", ".jpg", ".jpeg", ".ico"}) {
+   int w = 0, h = 0;
+   unsigned char* data = decodePicture(path + ext, w, h);
    if (!data) continue;
    // Box-filter down to at most 320 px: smooth, and small enough to upload quickly.
    float scale = std::min(1.f, 320.f / std::max(w, h));
@@ -429,7 +475,7 @@ void LibraryUI::moveHome(uint32_t down) {
  if (down & pad::B) {
   if (quitArmed) { pending.type = Command::Quit; return; }
   quitArmed = true;
-  toast("Press B again to close AI1 Emu");
+  toast("Press " + ui::keyLabel("B") + " again to close AI1 Emu");
   return;
  }
  if (down & pad::X) { tab = TabLibrary; pending.type = Command::Search; return; }
@@ -993,7 +1039,7 @@ void LibraryUI::drawLibrary() {
    if (!formats.empty()) p.text(formats, gx, 414, 15, t.muted, ui::Bold, 828, ui::AlignCenter);
   } else {
    p.text(query.empty() ? (filter == 1 ? "No favourites yet" : "No games here") : "No games match \"" + query + "\"", gx, 300, 22, t.text, ui::Heavy, 828, ui::AlignCenter);
-   p.text(filter == 1 ? "Press Y on a game to add it to your favourites." : "Try another console or search.", gx, 336, 16, t.muted, ui::Medium, 828, ui::AlignCenter);
+   p.text(filter == 1 ? "Press " + ui::keyLabel("Y") + " on a game to add it to your favourites." : "Try another console or search.", gx, 336, 16, t.muted, ui::Medium, 828, ui::AlignCenter);
   }
  } else {
   int rowOf = int(gridIndex) / cols;
@@ -1326,7 +1372,7 @@ void LibraryUI::drawControls(int x, int y, int w, int h) {
  std::string held;
  const std::pair<uint32_t, const char*> names[] = {{pad::A, "A"}, {pad::B, "B"}, {pad::X, "X"}, {pad::Y, "Y"}, {pad::L, "L"}, {pad::R, "R"}, {pad::ZL, "ZL"}, {pad::ZR, "ZR"}, {pad::Plus, "Plus"}, {pad::Minus, "Minus"}, {pad::Up, "Up"}, {pad::Down, "Down"}, {pad::Left, "Left"}, {pad::Right, "Right"}, {pad::LStick, "L stick"}, {pad::RStick, "R stick"}};
  for (auto& n : names) if (padHeld & n.first) { if (!held.empty()) held += " + "; held += n.second; }
- if (!sectionFocus) p.text("Press A to try the buttons.", x + 24, y + h - 70, 16, t.muted, ui::Bold, lw - 48);
+ if (!sectionFocus) p.text("Press " + ui::keyLabel("A") + " to try the buttons.", x + 24, y + h - 70, 16, t.muted, ui::Bold, lw - 48);
  else if (held.empty()) p.text("Press any button. B goes back.", x + 24, y + h - 70, 16, t.muted, ui::Bold, lw - 48);
  else p.text("Holding " + held, x + 24, y + h - 70, 16, t.acc, ui::Bold, lw - 48);
  // lists

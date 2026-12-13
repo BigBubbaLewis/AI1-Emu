@@ -3,6 +3,7 @@
 #include "safe_file.h"
 #include "keyboard.h"
 #include "third_party/stb_image.h"
+#include <cctype>
 #include <zlib.h>
 #include <algorithm>
 #include <cmath>
@@ -131,6 +132,18 @@ int GameSession::framesThisLoop() {
 void GameSession::afterFrame() {
  ++frameCounter;
  if (!rewindActive && opt.rewind && settings.rewind && frameCounter % rewindInterval == 0) captureRewind();
+}
+
+bool GameSession::openMenuOn(const std::string& page) {
+ for (int i = 0; i < ItemCount; ++i) {
+  std::string name = itemName(i);
+  for (char& c : name) c = char(std::tolower((unsigned char)c));
+  if (name != page) continue;
+  openMenu();
+  item = i;
+  return true;
+ }
+ return false;
 }
 
 void GameSession::openMenu() {
@@ -792,7 +805,7 @@ void GameSession::drawPane(int x, int y, int w, int h) {
   p.circle(x + w / 2, y + 300, 58, t.surf);
   p.icon(Icon::Play, x + w / 2 + 3, y + 300, 52, t.acc);
   p.text("Paused", x, y + 382, 24, t.text, ui::Heavy, w, ui::AlignCenter);
-  p.text("Press B, or + and - together, to keep playing.", x, y + 418, 16, t.muted, ui::Medium, w, ui::AlignCenter);
+  p.text(ui::keyboardHints ? "Press " + ui::keyLabel("B") + " or " + ui::keyLabel("+ -") + " to keep playing." : std::string("Press B, or + and - together, to keep playing."), x, y + 418, 16, t.muted, ui::Medium, w, ui::AlignCenter);
   break;
  }
  case SaveState: case LoadState:
@@ -839,21 +852,56 @@ void GameSession::drawPane(int x, int y, int w, int h) {
   break;
  }
  case Controls: {
-  std::vector<std::pair<std::string, std::string>> rows = {{"+ -", "Press together to open this menu"}};
-  if (opt.n64 || opt.triggerButtons) { rows.push_back({"- ZR", "Quick save to Slot 1"}); rows.push_back({"- ZL", "Quick load Slot 1"}); }
-  else { rows.push_back({"ZR", "Quick save to Slot 1"}); rows.push_back({"ZL", "Quick load Slot 1"}); }
-  if (opt.hotkeys) { rows.push_back({"R3", settings.ffToggle ? "Fast forward on / off" : "Hold to fast forward"}); if (opt.rewind) rows.push_back({"L3", "Hold to rewind"}); }
-  if (opt.dualScreen) { rows.push_back({"R stick", "Move the touch cursor"}); rows.push_back({"R3", "Touch the bottom screen"}); rows.push_back({"L3", "Change the screen layout"}); }
-  rows.push_back({"Touch", opt.dualScreen ? "Use the bottom screen directly" : "Tap the top-right corner for the menu"});
-  int ry = body;
-  for (auto& rr : rows) {
-   const std::string keys = ui::keyLabel(rr.first);
-   int kw = std::max(44, p.measure(keys, 15, ui::Heavy) + 24);
-   p.round(cx, ry, kw, 34, 17, t.btn);
-   p.text(keys, cx, ry + 8, 15, t.btnText, ui::Heavy, kw, ui::AlignCenter);
-   p.text(rr.second, cx + kw + 18, ry + 7, 17, t.text, ui::Bold, cw - kw - 20);
-   ry += 50;
+  // Two lists: this console's own buttons (named by its emulator, so a Genesis game shows
+  // A/B/C and Mode, a PlayStation game Cross/Circle), then AI1 Emu's shortcuts. Chips show
+  // key names on a keyboard, button names on a controller, and both when a keyboard is in
+  // use with a controller plugged in.
+  const bool keys = ui::keyboardHints;
+  auto chipText = [&](const std::string& padLabel) {
+   if (!keys) return padLabel;
+   std::string key = ui::keyLabel(padLabel);
+   return ui::controllerConnected && key != padLabel ? key + " / " + padLabel : key;
+  };
+  using Row = std::pair<std::string, std::string>;
+  std::vector<Row> buttons;
+  bool dpad = false;
+  for (auto& b : opt.gameButtons) {
+   static const char* pads[] = {"B", "Y", "-", "+", "", "", "", "", "A", "X", "L", "R", "ZL", "ZR"};
+   if (b.first >= 4 && b.first <= 7) { /* libretro up, down, left, right */ if (!dpad) buttons.insert(buttons.begin(), {"D-pad", "Move"}); dpad = true; continue; }
+   if (b.first >= 14 || (b.first >= 12 && !opt.triggerButtons)) continue; // not played from this controller
+   buttons.push_back({pads[b.first], b.second});
   }
+  { // same order for every console: D-pad, face buttons, shoulders, then Start and Select
+   static const char* order[] = {"D-pad", "A", "B", "X", "Y", "L", "R", "ZL", "ZR", "+", "-"};
+   auto rank = [](const Row& r) { for (int i = 0; i < 11; ++i) if (r.first == order[i]) return i; return 11; };
+   std::stable_sort(buttons.begin(), buttons.end(), [&](const Row& a, const Row& b) { return rank(a) < rank(b); });
+  }
+  std::vector<Row> shortcuts = {{"+ -", keys ? "Open this menu" : "Press together to open this menu"}};
+  if (opt.n64 || opt.triggerButtons) { shortcuts.push_back({"- ZR", "Quick save to Slot 1"}); shortcuts.push_back({"- ZL", "Quick load Slot 1"}); }
+  else { shortcuts.push_back({"ZR", "Quick save to Slot 1"}); shortcuts.push_back({"ZL", "Quick load Slot 1"}); }
+  if (opt.hotkeys) { shortcuts.push_back({"R3", settings.ffToggle ? "Fast forward on / off" : "Hold to fast forward"}); if (opt.rewind) shortcuts.push_back({"L3", "Hold to rewind"}); }
+  if (opt.dualScreen) { shortcuts.push_back({"R stick", "Move the touch cursor"}); shortcuts.push_back({"R3", "Touch the bottom screen"}); shortcuts.push_back({"L3", "Change the screen layout"}); }
+#ifdef __SWITCH__
+  shortcuts.push_back({"Touch", opt.dualScreen ? "Use the bottom screen directly" : "Tap the top-right corner for the menu"});
+#else
+  shortcuts.push_back({"Mouse", opt.dualScreen ? "Click the bottom screen directly" : "Click the top-right corner for the menu"});
+#endif
+  int ry = body - 6, colW = (cw - 20) / 2;
+  auto section = [&](const std::string& title, const std::vector<Row>& rows) {
+   p.text(title, cx, ry, 14, t.muted, ui::Bold, cw);
+   ry += 26;
+   for (size_t i = 0; i < rows.size(); ++i) {
+    int rx = cx + int(i % 2) * (colW + 20), rowY = ry + int(i / 2) * 44;
+    std::string chip = rows[i].first == "Mouse" ? std::string("Click") : rows[i].first == "D-pad" && !keys ? std::string("D-pad") : chipText(rows[i].first);
+    int kw = std::max(44, p.measure(chip, 14, ui::Heavy) + 22);
+    p.round(rx, rowY, kw, 32, 16, t.btn);
+    p.text(chip, rx, rowY + 8, 14, t.btnText, ui::Heavy, kw, ui::AlignCenter);
+    p.text(rows[i].second, rx + kw + 14, rowY + 7, 16, t.text, ui::Bold, colW - kw - 16);
+   }
+   ry += int((rows.size() + 1) / 2) * 44 + 14;
+  };
+  if (!buttons.empty()) section(std::string(platformInfo(platform).shortName) + " buttons", buttons);
+  section("Shortcuts", shortcuts);
   break;
  }
  case Screenshot: case Restart: case Quit: {

@@ -22,6 +22,7 @@
 #include "audio_resample.h"
 #include <cstdio>
 #include <libretro.h>
+#include "input_descriptors.h"
 #include <algorithm>
 #include <cstring>
 #include <ctime>
@@ -78,6 +79,7 @@ static unsigned audioRate = 0;
 
 static bool environment(unsigned cmd, void* data) {
  switch (cmd) {
+ case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS: readInputDescriptors(data); return true;
  case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: {
   auto* av = static_cast<const retro_system_av_info*>(data);
   if (audioRate && av->timing.sample_rate > 1000) {
@@ -336,6 +338,7 @@ int main() {
    hooks.cheatReset = [] { retro_cheat_reset(); };
    hooks.cheatSet = [](unsigned i, bool on, const char* code) { retro_cheat_set(i, on, code); };
    SessionOptions opt;
+   opt.gameButtons = gameButtonNames();
    opt.setBoost = [](bool on) { boost.set(on); };
    game = std::make_unique<GameSession>(renderer, root, path, platform, save, cover, hooks, opt);
    session = game.get();

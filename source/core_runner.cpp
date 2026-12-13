@@ -8,6 +8,7 @@
 #endif
 #include <SDL.h>
 #include <libretro.h>
+#include "input_descriptors.h"
 #include "platform_library.h"
 #include "safe_file.h"
 #include "dual_screen.h"
@@ -65,6 +66,7 @@ extern "C" bool ai1CoreAbortRequested(){
 static void definitions(const retro_core_option_definition* defs){if(defs)for(auto* d=defs;d->key;++d)if(d->default_value)options[d->key]=d->default_value;}
 static void definitions2(const retro_core_option_v2_definition* defs){if(defs)for(auto* d=defs;d->key;++d)if(d->default_value)options[d->key]=d->default_value;}
 static bool environment(unsigned command,void* data){switch(command){
+ case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:readInputDescriptors(data);return true;
  case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:static_cast<retro_log_callback*>(data)->log=logMessage;return true;
  case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:*static_cast<unsigned*>(data)=2;return true;
  case RETRO_ENVIRONMENT_SET_CORE_OPTIONS:definitions(static_cast<retro_core_option_definition*>(data));return true;
@@ -180,7 +182,7 @@ int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=
  if(loaded){auto ram=read(newestSave(prefix+".sav"));size_t n=retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);void* data=retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);if(data&&!ram.empty()&&ram.size()<=n)memcpy(data,ram.data(),ram.size());retro_system_av_info av{};retro_get_system_av_info(&av);aspect=av.geometry.aspect_ratio;fps=av.timing.fps>1?av.timing.fps:60;openAudio(unsigned(av.timing.sample_rate));
  auto persist=[&]{size_t size=retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);void* ptr=retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);if(ptr&&size&&!write(prefix+".sav",ptr,size))failure="Game save write failed. Check free SD space.";};
  CoreHooks hooks;hooks.serializeSize=[]{return retro_serialize_size();};hooks.serialize=[](void* d,size_t s){return retro_serialize(d,s);};hooks.unserialize=[](const void* d,size_t s){return retro_unserialize(d,s);};hooks.reset=[]{retro_reset();};hooks.cheatReset=[]{retro_cheat_reset();};hooks.cheatSet=[](unsigned i,bool on,const char* c){retro_cheat_set(i,on,c);};
- SessionOptions opt;opt.dualScreen=isDualScreen(platform);opt.setBoost=[](bool on){boost.set(on);};
+ SessionOptions opt;opt.gameButtons=gameButtonNames();opt.dualScreen=isDualScreen(platform);opt.setBoost=[](bool on){boost.set(on);};
  // Disc consoles: save states are several MB, too large to keep one per frame for rewind.
  if(platform==Platform::PS1||platform==Platform::SegaCD)opt.rewind=false;
  if(platform==Platform::PS1)opt.triggerButtons=true;
@@ -224,8 +226,9 @@ frameStarted=0;menu.afterFrame();if(frames<2)logMessage(RETRO_LOG_INFO,"Frame %u
   if(now-next>.15){RUNNER_STAT(runner_stats::get().resyncs++);next=now+1.0/fps;}
 #ifndef __SWITCH__
   // Desktop test hook: AI1EMU_TEST_FRAMES=N plays N frames, saves the last one to logs/test-<console>.bmp and exits.
+  // With AI1EMU_TEST_MENU=<page> (e.g. controls) the picture is that in-game menu page instead.
   {static const unsigned testFrames=[]{const char* v=std::getenv("AI1EMU_TEST_FRAMES");return v?unsigned(std::atoi(v)):0u;}();
-   if(testFrames&&frames>=testFrames){drawGameFrame();if(session&&host::statsOverlay())perf.draw(session->painter(),renderer,pacer.vsync?"vsync":"timer");if(SDL_Surface* s=SDL_CreateRGBSurfaceWithFormat(0,1280,720,32,SDL_PIXELFORMAT_ARGB8888)){if(SDL_RenderReadPixels(renderer,nullptr,s->format->format,s->pixels,s->pitch)==0)SDL_SaveBMP(s,(root+"logs/test-"+platformInfo(platform).slug+".bmp").c_str());SDL_FreeSurface(s);}logMessage(RETRO_LOG_INFO,"Test frames done: %u, audio frames: %zu, audio device: %s\n",frames,audioFrames,audio?"open":"none");break;}}
+   if(testFrames&&frames>=testFrames){const char* testMenu=std::getenv("AI1EMU_TEST_MENU");if(testMenu&&session&&session->openMenuOn(testMenu))session->drawMenu(drawGameFrame);else drawGameFrame();if(session&&host::statsOverlay())perf.draw(session->painter(),renderer,pacer.vsync?"vsync":"timer");if(SDL_Surface* s=SDL_CreateRGBSurfaceWithFormat(0,1280,720,32,SDL_PIXELFORMAT_ARGB8888)){if(SDL_RenderReadPixels(renderer,nullptr,s->format->format,s->pixels,s->pitch)==0)SDL_SaveBMP(s,(root+"logs/test-"+platformInfo(platform).slug+".bmp").c_str());SDL_FreeSurface(s);}logMessage(RETRO_LOG_INFO,"Test frames done: %u, audio frames: %zu, audio device: %s\n",frames,audioFrames,audio?"open":"none");break;}}
 #endif
  }RUNNER_STAT(runner_stats::report([](auto... a){logMessage(RETRO_LOG_INFO,a...);},renderer,fps,int(audioRate)));menu.finish(true);boost.set(false);session=nullptr;running=false;persist();if(failure.empty())backupSave(prefix);retro_unload_game();}else if(!quit)failure="Game could not be loaded. Check firmware and logs/core-"+std::string(platformInfo(platform).slug)+".log";
  if(!abortError.empty())failure=abortError;logMessage(RETRO_LOG_INFO,"Exiting core: %s\n",failure.c_str());

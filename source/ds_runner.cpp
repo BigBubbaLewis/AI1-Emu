@@ -4,6 +4,7 @@
 #include <switch.h>
 #include <SDL.h>
 #include <libretro.h>
+#include "input_descriptors.h"
 #include "platform_library.h"
 #include "safe_file.h"
 #include "dual_screen.h"
@@ -48,6 +49,7 @@ extern "C" bool ai1CoreAbortRequested(){
 static void definitions(const retro_core_option_definition* defs){if(defs)for(auto* d=defs;d->key;++d)if(d->default_value)options[d->key]=d->default_value;}
 static void definitions2(const retro_core_option_v2_definition* defs){if(defs)for(auto* d=defs;d->key;++d)if(d->default_value)options[d->key]=d->default_value;}
 static bool environment(unsigned command,void* data){switch(command){
+ case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:readInputDescriptors(data);return true;
  case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:static_cast<retro_log_callback*>(data)->log=logMessage;return true;
  case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:*static_cast<unsigned*>(data)=2;return true;
  case RETRO_ENVIRONMENT_SET_CORE_OPTIONS:definitions(static_cast<retro_core_option_definition*>(data));return true;
@@ -114,7 +116,7 @@ int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=
  if(loaded){auto ram=read(newestSave(prefix+".sav"));size_t n=retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);void* data=retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);if(data&&!ram.empty()&&ram.size()<=n)memcpy(data,ram.data(),ram.size());retro_system_av_info av{};retro_get_system_av_info(&av);aspect=av.geometry.aspect_ratio;fps=av.timing.fps>1?av.timing.fps:60;SDL_AudioSpec audioSpec{};audioRate=unsigned(av.timing.sample_rate);audioSpec.freq=int(audioRate);audioSpec.format=AUDIO_S16SYS;audioSpec.channels=2;audioSpec.samples=512;audio=SDL_OpenAudioDevice(nullptr,0,&audioSpec,nullptr,0);audioQueue.configure(audio,audioRate);if(!audio)logMessage(RETRO_LOG_ERROR,"SDL audio open failed: %s\n",SDL_GetError());
  auto persist=[&]{size_t size=retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);void* ptr=retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);if(ptr&&size&&!write(prefix+".sav",ptr,size))failure="Game save write failed. Check free SD space.";};
  CoreHooks hooks;hooks.serializeSize=[]{return retro_serialize_size();};hooks.serialize=[](void* d,size_t s){return retro_serialize(d,s);};hooks.unserialize=[](const void* d,size_t s){return retro_unserialize(d,s);};hooks.reset=[]{retro_reset();};hooks.cheatReset=[]{retro_cheat_reset();};hooks.cheatSet=[](unsigned i,bool on,const char* c){retro_cheat_set(i,on,c);};
- SessionOptions opt;opt.dualScreen=isDualScreen(platform);opt.setBoost=[](bool on){boost.set(on);};
+ SessionOptions opt;opt.gameButtons=gameButtonNames();opt.dualScreen=isDualScreen(platform);opt.setBoost=[](bool on){boost.set(on);};
  if(opt.dualScreen){opt.hotkeys=false;opt.rewind=false;opt.screenModes=false;opt.looks=false;opt.dsLayout=&layout;opt.cheatsNote="";}
  if(platform==Platform::DSi){opt.states=false;opt.statesNote="DSi save states are not supported by this emulator. Your game's own saves still work.";}
  GameSession menu(renderer,root,game,platform,prefix,cover,hooks,opt);session=&menu;running=true;

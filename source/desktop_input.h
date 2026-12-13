@@ -25,10 +25,13 @@ inline void openControllers() {
  for (int i = 0; i < SDL_NumJoysticks(); ++i)
   if (SDL_IsGameController(i))
    if (auto* c = SDL_GameControllerOpen(i)) list.push_back(c);
+ ui::controllerConnected = !list.empty();
+ if (list.empty()) ui::keyboardHints = true; // no controller: key names only
 }
 inline void closeControllers() {
  for (auto* c : controllers()) SDL_GameControllerClose(c);
  controllers().clear();
+ ui::controllerConnected = false;
 }
 
 inline uint32_t keyboardBits() {

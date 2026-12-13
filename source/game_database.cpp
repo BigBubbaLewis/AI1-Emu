@@ -94,6 +94,42 @@ int matchCover(const std::vector<std::string>& gameNames,const std::vector<std::
  }
  return fits==1?only:-1;
 }
+static std::vector<std::string> nearbyWords(const std::string& name){
+ static const char* skip[]={"the","version","ver","hack","romhack","rom","patched","patch","beta","alpha","final","fixed"};
+ std::vector<std::string> words;std::string word;int depth=0;
+ auto flush=[&]{if(word.empty())return;if(word=="pokmon")word="pokemon";bool skipped=word.size()>1&&word[0]=='v'&&word.find_first_not_of("0123456789",1)==std::string::npos;for(auto* s:skip)if(word==s)skipped=true;if(!skipped)words.push_back(word);word.clear();};
+ for(size_t i=0;i<name.size();++i){
+  unsigned char c=name[i];
+  if(c=='('||c=='['||c=='{'){flush();++depth;continue;}
+  if(c==')'||c==']'||c=='}'){if(depth)--depth;continue;}
+  if(depth)continue;
+  if(c=='\''||(c==0xe2&&i+2<name.size()&&(unsigned char)name[i+1]==0x80&&(unsigned char)name[i+2]==0x99)){if(c==0xe2)i+=2;continue;} // Majora's = Majoras
+  if(c==0xc3&&i+1<name.size()&&((unsigned char)name[i+1]==0xa9||(unsigned char)name[i+1]==0x89)){word+='e';++i;continue;}
+  if(c<128&&std::isalnum(c))word+=char(std::tolower(c));else flush();
+ }
+ flush();
+ return words;
+}
+int matchNearbyPicture(const std::vector<std::string>& gameNames,const std::vector<std::string>& pictures){
+ std::vector<std::vector<std::string>> games;for(auto& g:gameNames){auto w=nearbyWords(g);if(!w.empty())games.push_back(w);}
+ int best=-1;size_t bestWords=0;bool tied=false;
+ for(size_t i=0;i<pictures.size();++i){
+  auto pw=nearbyWords(pictures[i]);
+  std::vector<std::string> unique;for(auto& w:pw)if(std::find(unique.begin(),unique.end(),w)==unique.end())unique.push_back(w);
+  bool distinctive=false;for(auto& w:unique)if(w!="pokemon"&&w.find_first_not_of("0123456789")!=std::string::npos)distinctive=true;
+  for(auto& gw:games){
+   bool same=unique.size()==gw.size();
+   bool all=true;for(auto& w:unique)if(std::find(gw.begin(),gw.end(),w)==gw.end())all=false;
+   if(!all)continue;
+   if(same&&std::is_permutation(unique.begin(),unique.end(),gw.begin()))return int(i); // the same name
+   if(unique.size()<2||!distinctive)continue;
+   if(unique.size()>bestWords){best=int(i);bestWords=unique.size();tied=false;}
+   else if(unique.size()==bestWords&&best!=int(i))tied=true;
+   break;
+  }
+ }
+ return tied?-1:best;
+}
 // True when the resolved title is a release in the bundled No-Intro table
 // (or the sibling GB/GBC table), rather than a filename fallback.
 bool gameRecognized(const std::string& path){

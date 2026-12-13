@@ -14,6 +14,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 struct CoreHooks {
@@ -32,6 +33,7 @@ struct SessionOptions {
  bool dualScreen = false, n64 = false;
  bool hotkeys = true; // stick-click fast forward / rewind (off for DS: sticks drive the touch cursor)
  bool triggerButtons = false; // ZL/ZR are game buttons (PS1 L2/R2): quick save/load need Minus held, as on N64
+ std::vector<std::pair<unsigned, std::string>> gameButtons; // console button names from the emulator (input_descriptors.h)
  std::string statesNote, cheatsNote;
  int* dsLayout = nullptr; // DS screen layout, changed from the Display page
  std::function<void(bool)> setBoost; // runner-provided CPU clock switch (Switch only)
@@ -60,6 +62,8 @@ public:
  void drawOverlay(); // messages over the running game
  // Draws the whole paused screen: the game picture (via the callback), the menu and dialogs.
  void drawMenu(const std::function<void()>& drawGame);
+ // Test hook: opens the menu on the page with this name (case-insensitive), e.g. "controls".
+ bool openMenuOn(const std::string& page);
 
  float audioScale() const; // 0 mutes
  // Saves the automatic slot and play time. Safe to call more than once.
