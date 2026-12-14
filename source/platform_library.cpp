@@ -21,9 +21,9 @@ const std::vector<PlatformInfo>& platforms(){static const std::vector<PlatformIn
  {Platform::Genesis,"genesis","Sega Genesis / Mega Drive","Genesis","genesis-plus-gx.nro"},{Platform::MasterSystem,"sms","Sega Master System","SMS","genesis-plus-gx.nro"},{Platform::GameGear,"gg","Sega Game Gear","GG","genesis-plus-gx.nro"},{Platform::SegaCD,"segacd","Sega CD / Mega-CD","Sega CD","genesis-plus-gx.nro"},{Platform::PS1,"ps1","Sony PlayStation","PS1","pcsx-rearmed.nro"},
  {Platform::DS,"nds","Nintendo DS","DS","melonds.nro"},{Platform::DSi,"dsi","Nintendo DSi (experimental)","DSi","melonds.nro"},{Platform::N64,"n64","Nintendo 64 (experimental)","N64","mupen64plus-next.nro"},{Platform::N3DS,"3ds","Nintendo 3DS (experimental)","3DS","dekopon.nro"}
 #ifndef __SWITCH__
- // PC only for now: PSP (PPSSPP, not built for Switch yet); GameCube, Wii and PS2 open in
- // their own emulator apps (Dolphin, PCSX2), bundled beside AI1 Emu.
- ,{Platform::PSP,"psp","Sony PSP (experimental)","PSP","ppsspp.nro"},{Platform::GameCube,"gc","Nintendo GameCube","GameCube",""},{Platform::Wii,"wii","Nintendo Wii","Wii",""},{Platform::PS2,"ps2","Sony PlayStation 2","PS2",""}
+ // PC only for now: PSP (PPSSPP, not built for Switch yet); GameCube, Wii, PS2 and Wii U open
+ // in their own emulator apps (Dolphin, PCSX2, Cemu), bundled beside AI1 Emu.
+ ,{Platform::PSP,"psp","Sony PSP (experimental)","PSP","ppsspp.nro"},{Platform::GameCube,"gc","Nintendo GameCube","GameCube",""},{Platform::Wii,"wii","Nintendo Wii","Wii",""},{Platform::PS2,"ps2","Sony PlayStation 2","PS2",""},{Platform::WiiU,"wiiu","Nintendo Wii U","Wii U",""}
 #endif
 };return entries;}
 const PlatformInfo& platformInfo(Platform p){for(auto& info:platforms())if(info.id==p)return info;static const PlatformInfo unknown{Platform::Unknown,"unknown","Unknown platform","?",""};return unknown;}
@@ -95,6 +95,9 @@ static Platform detectUncached(const std::string& path){
  if(ext==".wbfs"||ext==".wad")return Platform::Wii;
  if(ext==".ciso")return discFolder(folder)==Platform::Wii?Platform::Wii:Platform::GameCube;
  // RVZ / WIA (Dolphin's compressed discs) record the disc type: 1 GameCube, 2 Wii.
+ // Wii U: Cemu's .wua archives, .wud / .wux disc images, and extracted games (the .rpx
+ // program in the game's code folder).
+ if(ext==".wua"||ext==".wud"||ext==".wux"||ext==".rpx")return Platform::WiiU;
  if(ext==".rvz"||ext==".wia"){std::ifstream f(path,std::ios::binary);unsigned char t[4]{};f.seekg(0x48);f.read((char*)t,4);if(f&&t[3]==2)return Platform::Wii;if(f&&t[3]==1)return Platform::GameCube;return discFolder(folder);}
 #endif
  if(ext==".bin"||ext==".iso"||ext==".img"){
@@ -197,6 +200,7 @@ const char* thumbnailRepository(Platform p){
  case Platform::GameCube:return "Nintendo_-_GameCube";
  case Platform::Wii:return "Nintendo_-_Wii";
  case Platform::PS2:return "Sony_-_PlayStation_2";
+ case Platform::WiiU:return "Nintendo_-_Wii_U";
  default:return nullptr;
  }
 }

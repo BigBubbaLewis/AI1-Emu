@@ -1039,6 +1039,7 @@ void LibraryUI::drawLibrary() {
                        : pl == Platform::GameCube ? "GameCube: .iso, .gcm, .gcz, .rvz or .ciso. Opens in Dolphin."
                        : pl == Platform::Wii ? "Wii: .wbfs, .rvz, .iso or .wad. Opens in Dolphin."
                        : pl == Platform::PS2 ? "PS2: .iso, .chd, .cso or .gz in roms/ps2/. Opens in PCSX2, which needs your own PS2 BIOS."
+                       : pl == Platform::WiiU ? "Wii U: .wua, .wud, .wux, or an extracted game folder (code/*.rpx). Opens in Cemu."
                        : pl == Platform::N64 ? "N64: .z64, .v64 or .n64" : pl == Platform::DS ? "DS: .nds" : pl == Platform::DSi ? "DSi: .dsi, or .nds in roms/dsi/" : "";
    if (!formats.empty()) p.text(formats, gx, 414, 15, t.muted, ui::Bold, 828, ui::AlignCenter);
   } else {

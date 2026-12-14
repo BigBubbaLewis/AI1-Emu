@@ -1,4 +1,4 @@
-# DS, 3DS, N64, PSP, GameCube, Wii and PS2 in the Windows and Linux previews
+# DS, 3DS, N64, PSP, GameCube, Wii, PS2 and Wii U in the Windows and Linux previews
 
 ## DS (melonDS)
 
@@ -20,14 +20,15 @@ On a keyboard the arrow keys are the D-pad and **I J K L the analog stick**; Esc
 
 PSP is not in the Switch app yet: PPSSPP has a Switch (libnx) build option, but it has not been built or tried there, so on Switch PSP games are not listed.
 
-## GameCube and Wii (Dolphin), PS2 (PCSX2)
+## GameCube and Wii (Dolphin), PS2 (PCSX2), Wii U (Cemu)
 
 These open in separate emulator apps bundled with the PC packages, the way 3DS opens in Azahar: AI1 Emu starts the app with the game and comes back when it closes. Meanwhile the library window shows a "Playing in ..." screen saying the game is in the app's own window and that closing that window brings you back; on Windows it also has Show and Close buttons (A / Enter brings the app's window to the front, B / Esc asks it to close, as its own close button would). Their own windows, menus and controls are used; AI1 Emu's in-game menu, save states and cheats do not apply. They are PC-only.
 
 - **GameCube and Wii: [Dolphin](https://dolphin-emu.org) 2609b** (GPL-2.0-or-later), unmodified, in `dolphin/`. Games: `.iso`, `.gcm`, `.gcz`, `.ciso`, `.rvz`, `.wia` (GameCube) and `.iso`, `.wbfs`, `.rvz`, `.wia`, `.wad` (Wii) in `data/roms/gc/` or `data/roms/wii/`; disc images are told apart by the magic number in their header. Dolphin starts with `-b` (closes with the game) and `-u <data>/dolphin`, so its settings and memory cards stay in the data folder. The first time, AI1 Emu writes a settings file that answers Dolphin's usage-statistics question with "no" so the game starts straight away.
 - **PS2: [PCSX2](https://pcsx2.net) v2.8.2** (GPL-3.0-or-later), unmodified, in `pcsx2/`. Games: `.iso`, `.chd`, `.cso` in `data/roms/ps2/` (PS1-looking discs in that folder, or discs larger than 900 MB, are PS2). It starts with `-batch`. **PCSX2 needs a BIOS dumped from your own PS2**; its setup wizard asks for it the first time. Its BIOS, settings and memory cards go in `data/pcsx2` (Windows: `portable.txt` in its folder names that folder; Linux: AI1 Emu sets `XDG_CONFIG_HOME` for it).
+- **Wii U: [Cemu](https://cemu.info) 2.6** (MPL-2.0), unmodified, in `cemu/`. Games: `.wua`, `.wud`, `.wux`, or an extracted game folder (its `code/<name>.rpx` program is listed, named from `meta/meta.xml`) in `data/roms/wiiu/`. It starts with `-m <data>/cemu/mlc01 -g <game>`, so Wii U saves, installed updates and DLC stay in the data folder. On Windows its settings, `keys.txt` and graphic packs are in `cemu/portable/` (Cemu's portable mode; keep that folder when updating by hand); on Linux AI1 Emu points `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_CACHE_HOME` at `data/cemu` for it. Encrypted `.wud` / `.wux` dumps need keys from your own console in `keys.txt`; `.wua` and extracted games do not. The first time, Cemu shows its own "Getting started" window once. Cemu closes with its window; stopping a game leaves it at its own game list, as with Azahar.
 
-The packages carry these files from the official releases (put them in `$AI1EMU_APPS`, default `build/apps/`, as `dolphin-2609b/` and `pcsx2-v2.8.2/`; not committed). Without them the scripts still build and print a warning, and those games show a message instead of opening.
+The packages carry these files from the official releases (put them in `$AI1EMU_APPS`, default `build/apps/`, as `dolphin-2609b/`, `pcsx2-v2.8.2/` and `cemu-2.6/`; not committed). Without them the scripts still build and print a warning, and those games show a message instead of opening.
 
 | File | SHA-256 |
 | --- | --- |
@@ -35,8 +36,11 @@ The packages carry these files from the official releases (put them in `$AI1EMU_
 | `dolphin-2609b-x64.AppImage` (Linux) | `0552108226dd2cdb912973cafc6d94bb68b1a7495756e2d3024fce69ff376c4d` |
 | `pcsx2-v2.8.2-windows-x64-Qt.7z` | `7dfc829ca1994cc1045ac49f05e39b6cf968b72e6a374c40e05c2a2b4ac200b4` |
 | `pcsx2-v2.8.2-linux-appimage-x64-Qt.AppImage` | `0c46bb6a88aa2782b10853a7b07cf3387ba99cbef2b966372cd2315b8571abea` |
+| `cemu-2.6-windows-x64.zip` | `a6bcc2bc42a362d10213819948f3152fae7d47f70067f25939b51d3ddcfb0896` |
+| `Cemu-2.6-x86_64.AppImage` | `0c20c4aeb800bb13d9bab9474ef45a6f8fcde6402cad9b32ac2a1bbd03186313` |
+| `LICENSE.txt` (Cemu's license from its `v2.6` tag; the release zip has none) | copied to `licenses/Cemu-MPL-2.0.txt` |
 
-On Windows the 7z archives are unpacked; on Linux the AppImages' file systems are unpacked at build time, so FUSE is not needed. Each app keeps its own license files in its folder, and `licenses/Dolphin-SOURCE.txt` and `licenses/PCSX2-SOURCE.txt` name the source tag (Dolphin `2609b`, PCSX2 `v2.8.2`). A release that includes them must offer that source too.
+On Windows the 7z and zip archives are unpacked; on Linux the AppImages' file systems are unpacked at build time, so FUSE is not needed. Each app keeps its own license files in its folder, and `licenses/Dolphin-SOURCE.txt`, `licenses/PCSX2-SOURCE.txt` and `licenses/Cemu-SOURCE.txt` name the source tag (Dolphin `2609b`, PCSX2 `v2.8.2`, Cemu `v2.6`, commit `a6fb0a48`). A release that includes them must offer that source too.
 
 
 3DS games open in [Azahar](https://github.com/azahar-emu/azahar), a separate 3DS emulator (GPL-3.0), the way Dekopon is used on Switch. AI1 Emu starts Azahar with the game and comes back when Azahar is closed (the same "Playing in Azahar" screen is shown meanwhile). Stopping a game in Azahar only returns to Azahar's own game list, so the Azahar window has to be closed, and Azahar asks "Would you like to exit now?" first. Azahar's own window, menus and controls are used while it runs; AI1 Emu's in-game menu, save states and cheats do not apply. Games must be decrypted (`.3ds`, `.cci`, `.cxi`); they go in `data/roms/3ds/` or any added game folder.

@@ -177,15 +177,16 @@ PY
   azahar_notes
 else echo "warning: Azahar is not in build/azahar; this package cannot open 3DS games"; fi
 
-# GameCube / Wii: Dolphin (GPL-2.0-or-later) and PS2: PCSX2 (GPL-3.0-or-later) are separate
-# apps, bundled unmodified from their official releases, with their own licenses inside.
-# Put the downloads in AI1EMU_APPS (default build/apps): dolphin-$dolv/ and pcsx2-$pcsx2v/
+# GameCube / Wii: Dolphin (GPL-2.0-or-later), PS2: PCSX2 (GPL-3.0-or-later) and Wii U: Cemu
+# (MPL-2.0) are separate apps, bundled unmodified from their official releases.
+# Put the downloads in AI1EMU_APPS (default build/apps): dolphin-$dolv/, pcsx2-$pcsx2v/ and
+# cemu-$cemuv/ (with Cemu's LICENSE.txt from its tag)
 # (file names below; checksums in docs/DESKTOP-3DS.md).
-apps="${AI1EMU_APPS:-build/apps}"; dolv=2609b; pcsx2v=v2.8.2
-app_note() { # app_note <name> <version> <license> <source url>
+apps="${AI1EMU_APPS:-build/apps}"; dolv=2609b; pcsx2v=v2.8.2; cemuv=2.6
+app_note() { # app_note <name> <version> <license> <source url> [where its license text is]
   cat >"$stage/licenses/$1-SOURCE.txt" <<NOTE
-$1 $2, unmodified, from its official release. License: $3 (its own license files are in
-its folder). Its complete corresponding source is the $2 tag at $4
+$1 $2, unmodified, from its official release. License: $3 (${5:-its own license files are in
+its folder}). Its complete corresponding source is the $2 tag at $4
 NOTE
 }
 appimage_unpack() { # appimage_unpack <AppImage> <folder>: its file system starts after the ELF part
@@ -209,6 +210,13 @@ if [ -f "$ps2" ]; then
   appimage_unpack "$ps2" "$stage/pcsx2"
   app_note PCSX2 "$pcsx2v" GPL-3.0-or-later "https://github.com/PCSX2/pcsx2/tree/$pcsx2v"
 else echo "warning: PCSX2 is not in $apps; this package cannot open PS2 games"; fi
+# Its settings, keys.txt and saves go in data/cemu (AI1 Emu points the XDG folders there).
+cemu="$apps/cemu-$cemuv/Cemu-$cemuv-x86_64.AppImage"
+if [ -f "$cemu" ] && [ -f "$apps/cemu-$cemuv/LICENSE.txt" ]; then
+  appimage_unpack "$cemu" "$stage/cemu"
+  cp "$apps/cemu-$cemuv/LICENSE.txt" "$stage/licenses/Cemu-MPL-2.0.txt"
+  app_note Cemu "v$cemuv" MPL-2.0 "https://github.com/cemu-project/Cemu/tree/v$cemuv" "licenses/Cemu-MPL-2.0.txt"
+else echo "warning: Cemu is not in $apps; this package cannot open Wii U games"; fi
 cat >"$stage/ai1emu" <<'EOF'
 #!/bin/sh
 # Starts AI1 Emu. Library, saves and settings live in
@@ -219,7 +227,7 @@ app="$(cd "$(dirname "$0")" && pwd)"
 if [ -e "$app/portable" ]; then home="$app/userdata"
 else home="${AI1EMU_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/ai1emu}"; fi
 mkdir -p "$home/data/roms" "$home/data/saves" "$home/data/artwork-cache" "$home/screenshots"
-for console in gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64 psp gc wii ps2; do mkdir -p "$home/data/roms/$console"; done
+for console in gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64 psp gc wii ps2 wiiu; do mkdir -p "$home/data/roms/$console"; done
 ln -sfn "$app/romfs" "$home/romfs"
 # Windows carry the class "ai1emu", matched by a menu entry with the logo, so docks and
 # taskbars show the AI1 Emu icon. The entry is (re)written with this folder's paths.
@@ -243,13 +251,15 @@ come back to the library:
   GameCube/Wii Dolphin (dolphin folder; settings and saves go in data/dolphin)
   PS2          PCSX2   (pcsx2 folder; needs a BIOS dumped from your own PS2, which its
                setup asks for the first time; BIOS, settings and memory cards go in data/pcsx2)
+  Wii U        Cemu    (cemu folder; .wua, .wud, .wux or extracted games; settings, keys.txt
+               and saves go in data/cemu; encrypted .wud / .wux need keys from your own console)
 DSi is not in the Linux build. This is a preview: expect rough edges.
 
 Run:      ./ai1emu            (./ai1emu --fullscreen starts fullscreen; F11 toggles it)
 Portable: create an empty file named "portable" next to ai1emu to keep games, saves
           and settings in the "userdata" folder beside it (e.g. on a USB drive).
 Games:    ~/.local/share/ai1emu/data/roms/<console>/   (gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64
-          psp gc wii ps2)
+          psp gc wii ps2 wiiu)
           Use your own legally obtained game files; none are included.
 Saves:    ~/.local/share/ai1emu/data/saves
 Keys:     arrows move, A or Enter = A, B or Esc = B, X, Y, Q/E = L/R, 1/2 = ZL/ZR,
@@ -259,7 +269,7 @@ Keys:     arrows move, A or Enter = A, B or Esc = B, X, Y, Q/E = L/R, 1/2 = ZL/Z
 Each emulator is a separate program in cores/ under its own license (see licenses/):
 mGBA (MPL-2.0), FCEUmm, PCSX ReARMed, Mupen64Plus-Next and PPSSPP (GPL-2.0), melonDS
 (GPL-3.0), Snes9x and Genesis Plus GX (non-commercial terms); Azahar and PCSX2 are
-GPL-3.0, Dolphin GPL-2.0-or-later.
+GPL-3.0, Dolphin GPL-2.0-or-later, Cemu MPL-2.0.
 Source: the AI1 Emu repository, including vendor/ for the emulator sources.
 EOF
 rm -f "$out"/AI1-Emu-v*-Linux-*.tar.gz

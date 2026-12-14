@@ -10,7 +10,7 @@ int main(){assert(detectPlatform("test.GBA")==Platform::GBA);assert(detectPlatfo
 #ifdef __SWITCH__
  assert(platforms().size()==14);
 #else
- assert(platforms().size()==18); // PC adds PSP, GameCube, Wii and PS2
+ assert(platforms().size()==19); // PC adds PSP, GameCube, Wii, PS2 and Wii U
 #endif
  assert(int(Platform::DSi)==9);assert(int(Platform::N64)==10);assert(int(Platform::N3DS)==11);assert(detectPlatform("Pokemon Y.3ds")==Platform::N3DS);assert(detectPlatform("Game.CCI")==Platform::N3DS);assert(detectPlatform("Game.cxi")==Platform::N3DS);assert(detectPlatform("Game.zcci")==Platform::N3DS);assert(detectPlatform("Game.ZCXI")==Platform::N3DS);assert(detectPlatform("Game.cia")==Platform::Unknown);assert(needsFullMemory(Platform::N3DS)&&!needsFullMemory(Platform::GBA));assert(gameSavePrefix("build/platform-fixture/","build/platform-fixture/roms/n64/same.z64").find("saves/n64/")!=std::string::npos);assert(detectPlatform("x.3ds")==Platform::N3DS);assert(detectPlatform("x.zip")==Platform::Unknown);assert(detectPlatform("x.bin")==Platform::Unknown);
  fs::create_directories("build/platform-fixture/roms/nes");fs::create_directories("build/platform-fixture/roms/snes");std::ofstream("build/platform-fixture/roms/nes/same.nes");std::ofstream("build/platform-fixture/roms/snes/same.sfc");auto all=scanLibrary("build/platform-fixture/");assert(all.size()==2);assert(filterLibrary(all,4).size()==1);assert(filterLibrary(all,5).size()==1);assert(gameSavePrefix("build/platform-fixture/",all[0])!=gameSavePrefix("build/platform-fixture/",all[1]));
@@ -30,7 +30,9 @@ int main(){assert(detectPlatform("test.GBA")==Platform::GBA);assert(detectPlatfo
   assert(detectPlatform("x.gcz")==Platform::GameCube&&detectPlatform("x.wbfs")==Platform::Wii);
   assert(detectPlatform("roms/psp/EBOOT.PBP")==Platform::PSP&&detectPlatform("roms/ps1/EBOOT.PBP")==Platform::PS1);
   assert(detectPlatform("roms/ps2/x.cso")==Platform::PS2&&detectPlatform("roms/psp/x.cso")==Platform::PSP);
-  assert(detectPlatform("roms/wii/x.ciso")==Platform::Wii&&detectPlatform("roms/gc/x.ciso")==Platform::GameCube);}
+  assert(detectPlatform("roms/wii/x.ciso")==Platform::Wii&&detectPlatform("roms/gc/x.ciso")==Platform::GameCube);
+  assert(detectPlatform("x.wua")==Platform::WiiU&&detectPlatform("x.WUD")==Platform::WiiU&&detectPlatform("x.wux")==Platform::WiiU);
+  assert(detectPlatform("roms/wiiu/Game/code/U-King.rpx")==Platform::WiiU);}
 #endif
  std::cout<<"PASS: platform detection, filters, save isolation, Dekopon 3DS folders and all DS touch layouts\n";
 }

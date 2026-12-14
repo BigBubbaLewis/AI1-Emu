@@ -3,6 +3,7 @@
 #include "platform_library.h"
 #include <fstream>
 #include <filesystem>
+#include <iterator>
 #include <map>
 #include <vector>
 #include <cctype>
@@ -20,6 +21,13 @@ std::string gameTitle(const std::string& path){
  std::vector<std::string> metadata={retroverseRoot()+"metadata/"+slug+"/"+name+".txt"};if(platform==Platform::GB||platform==Platform::GBC)metadata.push_back(retroverseRoot()+"metadata/"+(platform==Platform::GB?"gbc":"gb")+"/"+name+".txt");if(platform==Platform::GBA)metadata.push_back(retroverseRoot()+"metadata/"+name+".txt");
  for(auto& file:metadata){std::ifstream meta(file);std::string line;while(std::getline(meta,line))if(line.rfind("title=",0)==0){title=line.substr(6);if(!title.empty()&&title.back()=='\r')title.pop_back();break;}if(!title.empty())break;}
  if(title.empty()&&db.exact.count(name))title=db.exact[name];
+ // Extracted Wii U games are opened by their program (code/<name>.rpx); the game's English
+ // name is in meta/meta.xml beside the code folder.
+ if(title.empty()&&platform==Platform::WiiU&&std::filesystem::path(path).extension()==".rpx"){
+  std::ifstream meta(std::filesystem::path(path).parent_path().parent_path()/"meta"/"meta.xml");std::string xml((std::istreambuf_iterator<char>(meta)),std::istreambuf_iterator<char>());
+  auto open=xml.find("<longname_en");open=open==std::string::npos?open:xml.find('>',open);auto close=open==std::string::npos?open:xml.find("</longname_en>",open);
+  if(close!=std::string::npos){title=xml.substr(open+1,close-open-1);for(auto& c:title)if(c=='\n'||c=='\r')c=' ';for(size_t at;(at=title.find("&amp;"))!=std::string::npos;)title.replace(at,5,"&");}
+ }
  // The header's game code identifies the original release, but ROM hacks keep it too
  // ("Pokemon Unbound" carries FireRed's BPRE). Use it only when the file name looks like
  // that release, e.g. "Pokemon Emerald (U)" for "Pokemon - Emerald Version (USA, Europe)".

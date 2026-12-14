@@ -177,7 +177,7 @@ stage="$work/stage/$pkg"; rm -rf "$work/stage"; mkdir -p "$stage/licenses" "$sta
 cp "$bin/AI1Emu.exe" "$stage/"
 cp "$bin"/cores/*.exe "$stage/cores/"
 cp -r romfs "$stage/romfs"
-for c in gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64 psp gc wii ps2; do mkdir -p "$stage/data/roms/$c"; done
+for c in gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64 psp gc wii ps2 wiiu; do mkdir -p "$stage/data/roms/$c"; done
 # PPSSPP reads its own files (PSP fonts, compatibility list) from ppsspp/PPSSPP beside the app.
 mkdir -p "$stage/ppsspp"; cp -r "$ppsspp_src/assets" "$stage/ppsspp/PPSSPP"
 cp licenses/AI1-MIT.txt licenses/SDL2-LICENSE.txt licenses/zlib-LICENSE.txt licenses/*OFL*.txt licenses/DejaVu-LICENSE.txt \
@@ -219,15 +219,16 @@ PY
   azahar_notes
 else echo "warning: Azahar is not in build/azahar; this package cannot open 3DS games"; fi
 
-# GameCube / Wii: Dolphin (GPL-2.0-or-later) and PS2: PCSX2 (GPL-3.0-or-later) are separate
-# apps, bundled unmodified from their official releases, with their own licenses inside.
-# Put the downloads in AI1EMU_APPS (default build/apps): dolphin-$dolv/ and pcsx2-$pcsx2v/
+# GameCube / Wii: Dolphin (GPL-2.0-or-later), PS2: PCSX2 (GPL-3.0-or-later) and Wii U: Cemu
+# (MPL-2.0) are separate apps, bundled unmodified from their official releases.
+# Put the downloads in AI1EMU_APPS (default build/apps): dolphin-$dolv/, pcsx2-$pcsx2v/ and
+# cemu-$cemuv/ (with Cemu's LICENSE.txt from its tag, which the release zip leaves out)
 # (file names below; checksums in docs/DESKTOP-3DS.md).
-apps="${AI1EMU_APPS:-build/apps}"; dolv=2609b; pcsx2v=v2.8.2
-app_note() { # app_note <name> <version> <license> <source url>
+apps="${AI1EMU_APPS:-build/apps}"; dolv=2609b; pcsx2v=v2.8.2; cemuv=2.6
+app_note() { # app_note <name> <version> <license> <source url> [where its license text is]
   cat >"$stage/licenses/$1-SOURCE.txt" <<NOTE
-$1 $2, unmodified, from its official release. License: $3 (its own license files are in
-its folder). Its complete corresponding source is the $2 tag at $4
+$1 $2, unmodified, from its official release. License: $3 (${5:-its own license files are in
+its folder}). Its complete corresponding source is the $2 tag at $4
 NOTE
 }
 dol="$apps/dolphin-$dolv/dolphin-$dolv-x64.7z"
@@ -244,6 +245,17 @@ if [ -f "$ps2" ]; then
   printf %s "..\\data\\pcsx2" >"$stage/pcsx2/portable.txt" # its BIOS, settings and memory cards go in data\pcsx2
   app_note PCSX2 "$pcsx2v" GPL-3.0-or-later "https://github.com/PCSX2/pcsx2/tree/$pcsx2v"
 else echo "warning: PCSX2 is not in $apps; this package cannot open PS2 games"; fi
+cemu="$apps/cemu-$cemuv/cemu-$cemuv-windows-x64.zip"
+if [ -f "$cemu" ] && [ -f "$apps/cemu-$cemuv/LICENSE.txt" ]; then
+  rm -rf "$work/unpack"; 7z x -y -bd -o"$work/unpack" "$cemu" >/dev/null
+  mv "$work/unpack/Cemu_$cemuv" "$stage/cemu"; rm -rf "$work/unpack"
+  [ -f "$stage/cemu/Cemu.exe" ] || { echo "Cemu unpack failed"; exit 1; }
+  # Portable mode: its settings, keys.txt and graphic packs stay in cemu\portable (AI1 Emu
+  # puts Wii U saves in data\cemu\mlc01 with -m).
+  mkdir -p "$stage/cemu/portable"
+  cp "$apps/cemu-$cemuv/LICENSE.txt" "$stage/licenses/Cemu-MPL-2.0.txt"
+  app_note Cemu "v$cemuv" MPL-2.0 "https://github.com/cemu-project/Cemu/tree/v$cemuv" "licenses/Cemu-MPL-2.0.txt"
+else echo "warning: Cemu is not in $apps; this package cannot open Wii U games"; fi
 # Statically linked MinGW-w64 runtime (C runtime, winpthreads) and GCC runtime notices.
 cp /usr/share/doc/mingw-w64-x86-64-dev/copyright "$stage/licenses/MinGW-w64-runtime-COPYRIGHT.txt"
 for d in gcc-mingw-w64-x86-64-posix-runtime gcc-mingw-w64-base; do
@@ -261,11 +273,14 @@ come back to the library:
   GameCube/Wii Dolphin (dolphin folder; settings and saves go in data\\dolphin)
   PS2          PCSX2   (pcsx2 folder; needs a BIOS dumped from your own PS2, which its
                setup asks for the first time; BIOS, settings and memory cards go in data\\pcsx2)
+  Wii U        Cemu    (cemu folder; .wua, .wud, .wux or extracted games; saves go in
+               data\\cemu\\mlc01, settings and keys.txt in cemu\\portable: keep that folder
+               when updating; encrypted .wud / .wux need keys from your own console)
 DSi is not in the Windows build. This is a preview: expect rough edges.
 
 Run:    AI1Emu.exe   (F11 toggles fullscreen; AI1Emu.exe --fullscreen starts fullscreen)
 Games:  data\\roms\\<console>\\   (gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64
-        psp gc wii ps2), or drag a folder of
+        psp gc wii ps2 wiiu), or drag a folder of
         games onto the library window. Use your own legally obtained game files; none
         are included.
 Saves:  data\\saves   - everything stays in this folder, so it can live on a USB drive.
@@ -277,7 +292,7 @@ Needs:  64-bit Windows 10 (version 1903 or later) or Windows 11.
 Each emulator is a separate program in cores\\ under its own license (see licenses\\):
 mGBA (MPL-2.0), FCEUmm, PCSX ReARMed, Mupen64Plus-Next and PPSSPP (GPL-2.0), melonDS
 (GPL-3.0), Snes9x and Genesis Plus GX (non-commercial terms); Azahar and PCSX2 are
-GPL-3.0, Dolphin GPL-2.0-or-later. Sega CD needs your own BIOS in data\\system\\segacd\\; PlayStation
+GPL-3.0, Dolphin GPL-2.0-or-later, Cemu MPL-2.0. Sega CD needs your own BIOS in data\\system\\segacd\\; PlayStation
 runs without one, and your own (scph5501.bin) in data\\system\\ps1\\ improves compatibility.
 Source: https://github.com/BigBubbaLewis/AI1-Emu-Linux (including vendor\\ for the
 emulator sources). AI1 Emu is an independent homebrew project, unaffiliated with

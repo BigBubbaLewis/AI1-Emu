@@ -1,6 +1,9 @@
 // Pictures beside game files (a folder of games with their icons): loose names, numbers kept.
 #include "game_database.h"
+#include "platform_library.h"
 #include <cassert>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -38,5 +41,13 @@ int main() {
  assert(pick("Download", pictures) == "download (1)"); // same name is still the same name
  // Two equally specific pictures: none rather than a guess.
  assert(pick("Super Mario Kart Bros", {"Super_Mario", "Mario_Kart"}).empty());
- std::cout << "PASS: pictures beside games matched loosely (numbers, apostrophes, tags), most specific wins, ties rejected\n";
+#ifndef __SWITCH__
+ // An extracted Wii U game is listed by its program (code/<name>.rpx) and named from meta/meta.xml.
+ {const std::string d = "build/nearby-fixture/wiiu/Game/";
+  std::filesystem::create_directories(d + "code"); std::filesystem::create_directories(d + "meta");
+  std::ofstream(d + "code/U-King.rpx") << "x";
+  std::ofstream(d + "meta/meta.xml") << "<?xml version=\"1.0\"?>\n<menu>\n  <longname_en type=\"string\" length=\"512\">Zelda &amp; Friends</longname_en>\n</menu>\n";
+  assert(gameTitle(d + "code/U-King.rpx") == "Zelda & Friends");}
+#endif
+ std::cout << "PASS: pictures beside games matched loosely (numbers, apostrophes, tags), most specific wins, ties rejected; Wii U names from meta.xml\n";
 }

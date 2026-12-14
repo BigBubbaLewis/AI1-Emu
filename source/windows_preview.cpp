@@ -249,7 +249,7 @@ int main(int argc, char** argv) {
   DWORD n = GetModuleFileNameW(nullptr, buf.data(), DWORD(buf.size()));
   if (n && n < buf.size()) { buf.resize(n); SetCurrentDirectoryW(fs::path(buf).parent_path().c_str()); }
   std::error_code ec;
-  for (const char* c : {"gba", "gb", "gbc", "nes", "snes", "genesis", "sms", "gg", "segacd", "ps1", "nds", "3ds", "n64", "psp", "gc", "wii", "ps2"}) fs::create_directories(fs::path("data") / "roms" / c, ec);
+  for (const char* c : {"gba", "gb", "gbc", "nes", "snes", "genesis", "sms", "gg", "segacd", "ps1", "nds", "3ds", "n64", "psp", "gc", "wii", "ps2", "wiiu"}) fs::create_directories(fs::path("data") / "roms" / c, ec);
  }
 #endif
  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) return 1;
@@ -312,14 +312,22 @@ int main(int argc, char** argv) {
 #ifdef AI1EMU_DESKTOP_GAMES
    if (!capture) {
     auto platform = detectPlatform(path);
-    if (platform == Platform::N3DS || platform == Platform::GameCube || platform == Platform::Wii || platform == Platform::PS2) {
+    if (platform == Platform::N3DS || platform == Platform::GameCube || platform == Platform::Wii || platform == Platform::PS2 || platform == Platform::WiiU) {
      // These open in their own emulator app, with its own window and menus; the library waits
      // and comes back when it closes. Dolphin keeps its saves in the data folder (-u), and
      // closes with the game (-b); PCSX2 does too (-batch) and asks for a PS2 BIOS the first time.
+     // Cemu keeps Wii U saves in the data folder (-m, its mlc01 folder); its settings and keys.txt
+     // are in cemu/portable beside it on Windows and in the data folder on Linux.
      std::string name, app; std::vector<std::string> args;
      std::error_code aec;
      if (platform == Platform::N3DS) { name = "Azahar"; app = bundledApp("azahar", "azahar.exe"); args = {path}; }
      else if (platform == Platform::PS2) { name = "PCSX2"; app = bundledApp("pcsx2", "pcsx2-qt.exe"); args = {"-batch", path}; }
+     else if (platform == Platform::WiiU) {
+      name = "Cemu"; app = bundledApp("cemu", "Cemu.exe");
+      auto mlc = fs::absolute(root + "cemu/mlc01", aec);
+      fs::create_directories(mlc, aec);
+      args = {"-m", mlc.string(), "-g", path};
+     }
      else {
       name = "Dolphin"; app = bundledApp("dolphin", "Dolphin.exe");
       auto user = fs::absolute(root + "dolphin", aec);
@@ -334,7 +342,7 @@ int main(int argc, char** argv) {
      // how to come back: the app has its own menus, and AI1 Emu's game menu is not there.
      // Azahar keeps running (back at its own game list) when a game is stopped, so it says
      // the window has to be closed. On Windows, buttons bring the app forward or close it.
-     const std::string gameName = ui::prettyTitle(fs::path(path).stem().u8string());
+     const std::string gameName = ui::prettyTitle(gameTitle(path));
 #ifdef _WIN32
      const bool canControl = true;
 #else
@@ -400,16 +408,21 @@ int main(int argc, char** argv) {
      int code = 0;
      Uint64 started = SDL_GetTicks64();
 #ifdef __linux__
-     // PCSX2 keeps its BIOS, settings and memory cards in $XDG_CONFIG_HOME/PCSX2: point that at
-     // the data folder for it (on Windows, portable.txt in its folder does the same).
-     std::string xdg = getenv("XDG_CONFIG_HOME") ? getenv("XDG_CONFIG_HOME") : "";
-     bool hadXdg = getenv("XDG_CONFIG_HOME") != nullptr;
-     if (platform == Platform::PS2) setenv("XDG_CONFIG_HOME", fs::absolute(root + "pcsx2", aec).string().c_str(), 1);
+     // PCSX2 keeps its BIOS, settings and memory cards in $XDG_CONFIG_HOME/PCSX2, Cemu its
+     // settings, keys.txt and caches in $XDG_CONFIG_HOME, $XDG_DATA_HOME and $XDG_CACHE_HOME /Cemu:
+     // point those at the data folder while the app runs (on Windows, files in the apps' own
+     // folders do the same).
+     std::vector<std::pair<std::string, std::string>> xdgSet;
+     if (platform == Platform::PS2) xdgSet = {{"XDG_CONFIG_HOME", fs::absolute(root + "pcsx2", aec).string()}};
+     if (platform == Platform::WiiU) { auto c = fs::absolute(root + "cemu", aec).string(); xdgSet = {{"XDG_CONFIG_HOME", c}, {"XDG_DATA_HOME", c}, {"XDG_CACHE_HOME", c}}; }
+     std::vector<std::pair<std::string, const char*>> xdgOld;
+     std::vector<std::string> xdgKeep; xdgKeep.reserve(xdgSet.size());
+     for (auto& [key, value] : xdgSet) { const char* old = getenv(key.c_str()); xdgKeep.push_back(old ? old : ""); xdgOld.push_back({key, old ? xdgKeep.back().c_str() : nullptr}); setenv(key.c_str(), value.c_str(), 1); }
 #endif
      waitingTick(); // first picture straight away
      bool started_ok = runRunner(app, args, &code, waitingTick);
 #ifdef __linux__
-     if (platform == Platform::PS2) { if (hadXdg) setenv("XDG_CONFIG_HOME", xdg.c_str(), 1); else unsetenv("XDG_CONFIG_HOME"); }
+     for (auto& [key, old] : xdgOld) { if (old) setenv(key.c_str(), old, 1); else unsetenv(key.c_str()); }
 #endif
      if (!started_ok) ui.toast("Could not start " + name + ".");
 #ifdef __linux__
