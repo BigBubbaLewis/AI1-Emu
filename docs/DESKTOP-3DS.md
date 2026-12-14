@@ -45,20 +45,20 @@ On Windows the 7z and zip archives are unpacked; on Linux the AppImages' file sy
 
 3DS games open in [Azahar](https://github.com/azahar-emu/azahar), a separate 3DS emulator (GPL-3.0), the way Dekopon is used on Switch. AI1 Emu starts Azahar with the game and comes back when Azahar is closed (the same "Playing in Azahar" screen is shown meanwhile). Stopping a game in Azahar only returns to Azahar's own game list, so the Azahar window has to be closed, and Azahar asks "Would you like to exit now?" first. Azahar's own window, menus and controls are used while it runs; AI1 Emu's in-game menu, save states and cheats do not apply. Games must be decrypted (`.3ds`, `.cci`, `.cxi`); they go in `data/roms/3ds/` or any added game folder.
 
-The packages carry Azahar **2127.1** unmodified from its official GitHub release:
+The packages carry Azahar **2127.1.1** unmodified from its official GitHub release:
 
 | File | SHA-256 |
 | --- | --- |
-| `azahar-windows-msvc-2127.1.zip` | `9f66b733526d965a2a7fbc66b399075ab26d1f74d4bdc0c0d5fe08557769bcf2` |
-| `azahar.AppImage` (Linux x86_64) | `da8c528b4af8a992a32e9dc1f388ba9a796b2d7fc481c53bd39533e049e099d1` |
-| `azahar-unified-source-2127.1.tar.xz` | `09e50e7a9e4ed843cb3425cc484b65209d61e5ffd22d68577ce07707580adca5` |
+| `azahar-windows-msvc-2127.1.1.zip` | `8112649fa70d582d3df3659991b369b50278c37782cd2881d52cc462fbad22d1` |
+| `azahar.AppImage` (Linux x86_64) | `0338235f2391744ec4ce11b624e5d4b1ff59b344175f91d5e7d7c2c65fd59641` |
+| `azahar-unified-source-2127.1.1.tar.xz` | `ec69549178fe097c26f9a9146f57585ae0134e57f9f3d7ccb2309168d2d6659e` |
 
-To build packages with 3DS, download those three files from https://github.com/azahar-emu/azahar/releases/tag/2127.1 into `build/azahar/` (not committed). Without them the scripts still build and print a warning, and 3DS games show a message instead of opening.
+To build packages with 3DS, download those three files from https://github.com/azahar-emu/azahar/releases/tag/2127.1.1 into `build/azahar/` (not committed). Without them the scripts still build and print a warning, and 3DS games show a message instead of opening.
 
 - **Windows:** the zip is unpacked to `azahar\`. An empty `azahar\user\` folder puts Azahar in portable mode, so its settings and 3DS saves stay with the app folder. Keep that folder when updating. Azahar's Windows build needs the Microsoft Visual C++ 2015-2022 runtime, which most Windows PCs already have.
 - **Linux:** the AppImage's file system is unpacked to `azahar/` at build time (`unsquashfs`), so FUSE is not needed. Azahar keeps its settings in `~/.local/share/azahar-emu`.
 
-GPL-3.0 needs the corresponding source to be offered with the binaries: each release that includes Azahar attaches `azahar-unified-source-2127.1.tar.xz`, and `licenses/Azahar-SOURCE.txt` in the package says where it is.
+GPL-3.0 needs the corresponding source to be offered with the binaries: each release that includes Azahar attaches `azahar-unified-source-2127.1.1.tar.xz`, and `licenses/Azahar-SOURCE.txt` in the package says where it is.
 
 ### Linux needs two system libraries for Azahar
 

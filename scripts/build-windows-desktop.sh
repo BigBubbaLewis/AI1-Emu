@@ -193,7 +193,7 @@ cp "$ppsspp_src/LICENSE.TXT" "$stage/licenses/PPSSPP-GPL-2.0.txt"
 cp "$ppsspp_src/ffmpeg/COPYING.LGPLv2.1" "$stage/licenses/FFmpeg-LGPL-2.1.txt"
 # 3DS: Azahar (GPL-3.0) is a separate app, bundled unmodified from its official release
 # (github.com/azahar-emu/azahar). Put the release files in build/azahar/ (see docs/DESKTOP-3DS.md).
-azv=2127.1; az=build/azahar; azsrc="$az/azahar-unified-source-$azv.tar.xz"
+azv=2127.1.1; az=build/azahar; azsrc="$az/azahar-unified-source-$azv.tar.xz"
 azahar_notes() {
   tar -xJf "$azsrc" -O "azahar-unified-source-$azv/LICENSE.txt" >"$stage/licenses/Azahar-GPL-3.0.txt"
   cat >"$stage/licenses/Azahar-SOURCE.txt" <<NOTE
