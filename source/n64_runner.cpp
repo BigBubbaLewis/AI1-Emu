@@ -39,6 +39,7 @@
 extern "C" int ai1_n64_prepare_jit(void);
 extern "C" void ai1_n64_release_jit(void);
 #ifndef __SWITCH__
+#include "save_drop.h"
 // On PC the recompiler allocates its own executable memory.
 extern "C" int ai1_n64_prepare_jit(void){return 1;}
 extern "C" void ai1_n64_release_jit(void){}
@@ -205,7 +206,12 @@ int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=
  auto drawPaused=[&]{SDL_Renderer* r=graphics.overlayRenderer();SDL_SetRenderDrawColor(r,0,0,0,255);SDL_RenderClear(r);if(!pausedTexture)return;float ratio=float(aspect>0?aspect:4.0/3.0);int w=graphics.stretch?1280:std::min(1280,int(720*ratio)),h=graphics.stretch?720:int(w/ratio);SDL_Rect dst{(1280-w)/2,(720-h)/2,w,h};SDL_RenderCopy(r,pausedTexture,nullptr,&dst);};
  auto stamp=std::to_string(std::time(nullptr));write(prefix+".lastplayed",stamp.data(),stamp.size());double next=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();unsigned frames=0;double inputTime=next;uint64_t lastHeld=0;
  while(appletMainLoop()&&!quit){double tick=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();float cursorStep=float(std::min(.05,tick-inputTime))*150.f;inputTime=tick;padUpdate(&padState);held=padGetButtons(&padState);uint64_t down=held&~lastHeld;lastHeld=held;
-  bool cornerTap=false;SDL_Event e;while(SDL_PollEvent(&e)){if(e.type==SDL_QUIT)quit=true;if(e.type==SDL_FINGERDOWN&&e.tfinger.x>.91f&&e.tfinger.y<.17f)cornerTap=true;}
+  bool cornerTap=false;SDL_Event e;while(SDL_PollEvent(&e)){if(e.type==SDL_QUIT)quit=true;
+#ifndef __SWITCH__
+   // Dropped save files (see save_drop.h); N64 save memory holds every save type in one block, so only a same-size .srm fits.
+   if(e.type==SDL_DROPFILE&&e.drop.file){std::string file=e.drop.file;SDL_free(e.drop.file);dropSave(file,menu,prefix,true,persist);continue;}
+#endif
+   if(e.type==SDL_FINGERDOWN&&e.tfinger.x>.91f&&e.tfinger.y<.17f)cornerTap=true;}
   static const std::pair<uint64_t,uint32_t> keys[]={{HidNpadButton_A,pad::A},{HidNpadButton_B,pad::B},{HidNpadButton_X,pad::X},{HidNpadButton_Y,pad::Y},{HidNpadButton_L,pad::L},{HidNpadButton_R,pad::R},{HidNpadButton_ZL,pad::ZL},{HidNpadButton_ZR,pad::ZR},{HidNpadButton_Plus,pad::Plus},{HidNpadButton_Minus,pad::Minus},{HidNpadButton_Up,pad::Up},{HidNpadButton_Down,pad::Down},{HidNpadButton_Left,pad::Left},{HidNpadButton_Right,pad::Right},{HidNpadButton_StickL,pad::LStick},{HidNpadButton_StickR,pad::RStick}};
   uint32_t heldBits=0,downBits=0;for(auto& k:keys){if(held&k.first)heldBits|=k.second;if(down&k.first)downBits|=k.second;}
   boost.keep();if(!menu.update(heldBits,downBits,cornerTap))break;

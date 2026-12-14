@@ -327,6 +327,20 @@ int main(int argc, char** argv) {
       auto mlc = fs::absolute(root + "cemu/mlc01", aec);
       fs::create_directories(mlc, aec);
       args = {"-m", mlc.string(), "-g", path};
+      // First launch: Cemu shows its "Getting started" setup only while settings.xml is missing,
+      // so write a starter one (AI1 Emu passes the game itself, no game folder is needed there).
+      // Its own update check is off: AI1 Emu updates the bundled Cemu.
+#ifdef __linux__
+      auto settings = fs::absolute(root + "cemu", aec) / "Cemu" / "settings.xml";
+      fs::create_directories(settings.parent_path(), aec);
+#else
+      // Only in portable mode (cemu\portable exists); creating that folder would change where
+      // an existing Cemu keeps its settings.
+      auto settings = fs::path(app).parent_path() / "portable" / "settings.xml";
+#endif
+      if (fs::is_directory(settings.parent_path(), aec) && !fs::exists(settings, aec)) {
+       std::ofstream(settings) << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n    <check_update>false</check_update>\n</content>\n";
+      }
      }
      else {
       name = "Dolphin"; app = bundledApp("dolphin", "Dolphin.exe");

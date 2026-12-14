@@ -26,6 +26,7 @@ static AudioResampler switchRate;static double switchRateRatio=1;
 #ifndef __SWITCH__
 #include "desktop_pacing.h"
 #include "desktop_overlay.h"
+#include "save_drop.h"
 static DesktopPacer pacer;static PerfOverlay perf;static SDL_Texture* crisp=nullptr;static int crispW=0,crispH=0;
 #endif
 #include "safe_file.h"
@@ -200,7 +201,12 @@ RUNNER_STAT(runner_stats::get().expectedGapMs=1000.0/fps);
  if(resume)menu.loadSlot(0,true);
  auto stamp=std::to_string(std::time(nullptr));write(prefix+".lastplayed",stamp.data(),stamp.size());double next=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();unsigned frames=0;double inputTime=next;uint64_t lastHeld=0;
  while(appletMainLoop()&&!quit){double tick=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();float cursorStep=float(std::min(.05,tick-inputTime))*150.f;inputTime=tick;padUpdate(&padState);held=padGetButtons(&padState);uint64_t down=held&~lastHeld;lastHeld=held;
-  bool cornerTap=false;SDL_Event e;while(SDL_PollEvent(&e)){if(e.type==SDL_FINGERUP)touch=false;if(menu.menuOpen())continue;if(isDualScreen(platform)&&(e.type==SDL_FINGERDOWN||e.type==SDL_FINGERMOTION)){auto rect=dualScreenLayout(layout);touch=bottomScreenPoint(rect.bottom,e.tfinger.x*1280,e.tfinger.y*720,touchX,touchY);}else if(!isDualScreen(platform)&&e.type==SDL_FINGERDOWN&&e.tfinger.x>.91f&&e.tfinger.y<.17f)cornerTap=true;}
+  bool cornerTap=false;SDL_Event e;while(SDL_PollEvent(&e)){if(e.type==SDL_FINGERUP)touch=false;
+#ifndef __SWITCH__
+   // A save file dropped on the window while the pause menu is open replaces this game's save.
+   if(e.type==SDL_DROPFILE&&e.drop.file){std::string file=e.drop.file;SDL_free(e.drop.file);dropSave(file,menu,prefix,false,persist);continue;}
+#endif
+   if(menu.menuOpen())continue;if(isDualScreen(platform)&&(e.type==SDL_FINGERDOWN||e.type==SDL_FINGERMOTION)){auto rect=dualScreenLayout(layout);touch=bottomScreenPoint(rect.bottom,e.tfinger.x*1280,e.tfinger.y*720,touchX,touchY);}else if(!isDualScreen(platform)&&e.type==SDL_FINGERDOWN&&e.tfinger.x>.91f&&e.tfinger.y<.17f)cornerTap=true;}
   boost.keep();if(!menu.update(padBits(held),padBits(down),cornerTap))break;
   if(menu.menuOpen()){if(audio)SDL_ClearQueuedAudio(audio);menu.drawMenu(drawGameFrame);SDL_RenderPresent(renderer);SDL_Delay(12);next=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();continue;}
   if(isDualScreen(platform)){if(down&HidNpadButton_StickL){layout=(layout+1)%3;touch=false;}auto stick=padGetStickPos(&padState,1);if(std::abs(stick.x)>5000)touchX=std::clamp(touchX+stick.x/32768.f*cursorStep,0.f,255.f);if(std::abs(stick.y)>5000)touchY=std::clamp(touchY-stick.y/32768.f*cursorStep,0.f,191.f);}
@@ -226,9 +232,10 @@ frameStarted=0;menu.afterFrame();if(frames<2)logMessage(RETRO_LOG_INFO,"Frame %u
   if(now-next>.15){RUNNER_STAT(runner_stats::get().resyncs++);next=now+1.0/fps;}
 #ifndef __SWITCH__
   // Desktop test hook: AI1EMU_TEST_FRAMES=N plays N frames, saves the last one to logs/test-<console>.bmp and exits.
-  // With AI1EMU_TEST_MENU=<page> (e.g. controls) the picture is that in-game menu page instead.
+  // With AI1EMU_TEST_MENU=<page> (e.g. controls) the picture is that in-game menu page instead, and with
+  // AI1EMU_TEST_DROP=<file> that file is dropped on it first, as if dragged onto the window.
   {static const unsigned testFrames=[]{const char* v=std::getenv("AI1EMU_TEST_FRAMES");return v?unsigned(std::atoi(v)):0u;}();
-   if(testFrames&&frames>=testFrames){const char* testMenu=std::getenv("AI1EMU_TEST_MENU");if(testMenu&&session&&session->openMenuOn(testMenu))session->drawMenu(drawGameFrame);else drawGameFrame();if(session&&host::statsOverlay())perf.draw(session->painter(),renderer,pacer.vsync?"vsync":"timer");if(SDL_Surface* s=SDL_CreateRGBSurfaceWithFormat(0,1280,720,32,SDL_PIXELFORMAT_ARGB8888)){if(SDL_RenderReadPixels(renderer,nullptr,s->format->format,s->pixels,s->pitch)==0)SDL_SaveBMP(s,(root+"logs/test-"+platformInfo(platform).slug+".bmp").c_str());SDL_FreeSurface(s);}logMessage(RETRO_LOG_INFO,"Test frames done: %u, audio frames: %zu, audio device: %s\n",frames,audioFrames,audio?"open":"none");break;}}
+   if(testFrames&&frames>=testFrames){const char* testMenu=std::getenv("AI1EMU_TEST_MENU");if(testMenu&&session&&session->openMenuOn(testMenu)){if(const char* drop=std::getenv("AI1EMU_TEST_DROP"))dropSave(drop,menu,prefix,false,persist);session->drawMenu(drawGameFrame);}else drawGameFrame();if(session&&host::statsOverlay())perf.draw(session->painter(),renderer,pacer.vsync?"vsync":"timer");if(SDL_Surface* s=SDL_CreateRGBSurfaceWithFormat(0,1280,720,32,SDL_PIXELFORMAT_ARGB8888)){if(SDL_RenderReadPixels(renderer,nullptr,s->format->format,s->pixels,s->pitch)==0)SDL_SaveBMP(s,(root+"logs/test-"+platformInfo(platform).slug+".bmp").c_str());SDL_FreeSurface(s);}logMessage(RETRO_LOG_INFO,"Test frames done: %u, audio frames: %zu, audio device: %s\n",frames,audioFrames,audio?"open":"none");break;}}
 #endif
  }RUNNER_STAT(runner_stats::report([](auto... a){logMessage(RETRO_LOG_INFO,a...);},renderer,fps,int(audioRate)));menu.finish(true);boost.set(false);session=nullptr;running=false;persist();if(failure.empty())backupSave(prefix);retro_unload_game();}else if(!quit)failure="Game could not be loaded. Check firmware and logs/core-"+std::string(platformInfo(platform).slug)+".log";
  if(!abortError.empty())failure=abortError;logMessage(RETRO_LOG_INFO,"Exiting core: %s\n",failure.c_str());
