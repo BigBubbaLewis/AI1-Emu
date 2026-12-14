@@ -306,7 +306,9 @@ static unsigned char* decodePicture(const std::string& name, int& w, int& h) {
    if (area > bestArea) { bestArea = area; best = entry; }
   }
   if (!bestArea) return nullptr;
-  data += u32(best + 12); length = u32(best + 8);
+  // Read both fields before moving data: u32 reads through data.
+  size_t offset = u32(best + 12), bytesHere = u32(best + 8);
+  data += offset; length = bytesHere;
  }
  int ch = 0;
  if (!stbi_info_from_memory(data, int(length), &w, &h, &ch) || w > 4096 || h > 4096) return nullptr;

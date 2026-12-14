@@ -121,6 +121,29 @@ int main() {
    ui.coverArrived(key); // reloading a cover is safe and draws again
    ui.draw(false);
   }
+  // A Windows icon beside a game: its embedded PNG is found by offset and size from the
+  // icon directory (a large PNG, so a wrongly read size would cut it short).
+  {
+   fs::create_directories(root + "/nearby");
+   auto game = root + "/nearby/Some Game (USA).gba";
+   std::ofstream(game, std::ios::binary) << "gba";
+   std::ifstream png("romfs/app-icon.png", std::ios::binary);
+   std::vector<char> pngBytes((std::istreambuf_iterator<char>(png)), {});
+   assert(pngBytes.size() > 100000);
+   auto le = [](std::vector<char>& v, uint32_t x, int n) { for (int i = 0; i < n; ++i) v.push_back(char((x >> (8 * i)) & 255)); };
+   std::vector<char> ico;
+   le(ico, 0, 2); le(ico, 1, 2); le(ico, 1, 2);                // icon directory, one image
+   ico.push_back(0); ico.push_back(0); ico.push_back(0); ico.push_back(0); // 256x256, no palette
+   le(ico, 1, 2); le(ico, 32, 2); le(ico, uint32_t(pngBytes.size()), 4); le(ico, 22, 4);
+   ico.insert(ico.end(), pngBytes.begin(), pngBytes.end());
+   std::ofstream(root + "/nearby/Some_Game.ico", std::ios::binary).write(ico.data(), ico.size());
+   ui.setGames({game});
+   assert(ui.coverFor(game) == root + "/nearby/Some_Game");
+   ui.art(root + "/nearby/Some_Game");
+   for (int i = 0; i < 500 && !ui.artIdle(); ++i) { SDL_Delay(4); ui.draw(false); }
+   assert(ui.images[root + "/nearby/Some_Game"].state == 1);
+   ui.tab = LibraryUI::TabHome;
+  }
   ui.stopStorageScan();
  }
  SDL_DestroyRenderer(renderer);

@@ -131,6 +131,9 @@ int matchNearbyPicture(const std::vector<std::string>& gameNames,const std::vect
    if(!all)continue;
    if(same&&std::is_permutation(unique.begin(),unique.end(),gw.begin()))return int(i); // the same name
    if(unique.size()<2||!distinctive)continue;
+   // A number the picture lacks marks another game: "Ocarina of Time 3D" is not "Zelda_Ocarina_of_Time".
+   bool extraNumber=false;for(auto& w:gw)if(w.find_first_of("0123456789")!=std::string::npos&&std::find(unique.begin(),unique.end(),w)==unique.end())extraNumber=true;
+   if(extraNumber)continue;
    if(unique.size()>bestWords){best=int(i);bestWords=unique.size();tied=false;}
    else if(unique.size()==bestWords&&best!=int(i))tied=true;
    break;

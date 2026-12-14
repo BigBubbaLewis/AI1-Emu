@@ -38,6 +38,9 @@ int main() {
  // No picture of its own: a related hack or a single shared word is not taken.
  assert(pick("Pokemon - Emerald Version (USA, Europe)", pictures).empty());
  assert(pick("Super Mario Bros. (World)", pictures).empty());
+ // A remake or sequel with a number the picture lacks is another game (it gets downloaded box art).
+ assert(pick("Legend of Zelda, The - Ocarina of Time 3D (USA) (En,Fr,Es) (Rev 1)", pictures).empty());
+ assert(pick("Legend of Zelda, The - Majora's Mask 3D (USA) (En,Fr,Es) (Rev 1)", pictures).empty());
  assert(pick("Download", pictures) == "download (1)"); // same name is still the same name
  // Two equally specific pictures: none rather than a guess.
  assert(pick("Super Mario Kart Bros", {"Super_Mario", "Mario_Kart"}).empty());
