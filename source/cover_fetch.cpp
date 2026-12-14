@@ -2,6 +2,7 @@
 #include "cover_fetch.h"
 #include "app_version.h"
 #include "app_log.h"
+#include "cover_names.h"
 #include "network.h"
 #include "safe_file.h"
 #include <cstring>
@@ -143,13 +144,27 @@ void CoverFetcher::run() {
   }
   struct Sink { std::string data; } sink;
   long status = 0;
-  std::string error;
-  bool ok = httpsGet(job.url, sink.data, status, error, stop);
-  if (stop) return;
+  std::string error, url = job.url;
+  // Follow libretro's symlinked pictures, and try simpler names when the full one is missing.
+  std::vector<std::string> simpler = cover_names::fallbacks(cover_names::nameFromUrl(job.url));
+  size_t nextName = 0;
+  int links = 0;
+  bool ok = false;
+  for (;;) {
+   sink.data.clear();
+   status = 0;
+   ok = httpsGet(url, sink.data, status, error, stop);
+   if (stop) return;
+   if (!ok) break;
+   std::string target;
+   if (status == 200 && links < 3 && !(target = cover_names::linkTarget(sink.data)).empty()) { url = cover_names::urlWithName(job.url, target); ++links; continue; }
+   if (status == 404 && nextName < simpler.size()) { url = cover_names::urlWithName(job.url, simpler[nextName++]); links = 0; continue; }
+   break;
+  }
   if (!ok) { failed = true; appLog("Covers: HTTPS error " + error + ", stopping until next launch"); return; }
   std::error_code ec;
   std::filesystem::create_directories(std::filesystem::path(job.dest).parent_path(), ec);
-  if (status == 404) { std::ofstream(job.dest + ".none") << "No cover on libretro-thumbnails. Add your own in covers/.\n"; appLog("Covers: none online (" + std::to_string(++none) + ")"); continue; }
+  if (status == 404) { std::ofstream(job.dest + ".none") << cover_names::noneNote() << "\n"; appLog("Covers: none online (" + std::to_string(++none) + ")"); continue; }
   static const char png[] = "\x89PNG\r\n\x1a\n";
   if (status != 200 || sink.data.size() < 8 || std::memcmp(sink.data.data(), png, 8) != 0) { appLog("Covers: skipped, HTTP " + std::to_string(status)); continue; }
   if (safeWriteFile(job.dest + ".png", sink.data.data(), sink.data.size())) {

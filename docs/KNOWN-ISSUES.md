@@ -34,9 +34,13 @@ means nobody has checked it on a Switch yet.
 - **Full-memory mode is required for DS, DSi, N64 and 3DS.** Open AI1 Emu as an
   application (a forwarder, or hold R while starting a game), not from the album.
 - **Covers are matched by file name.** Missing covers are downloaded from
-  libretro-thumbnails. A game whose file name does not match the No-Intro name gets no
+  libretro-thumbnails. Covers stored there as links to another picture are followed, and
+  when the full name is missing a simpler one is tried: extra tags dropped
+  (`Paper Mario (USA) (LodgeNet)` → `Paper Mario (USA)`), then only the first region
+  (`(USA, Canada)` → `(USA)`). A game that still has no match, such as a ROM hack, gets no
   cover, and AI1 Emu writes `<name>.none` in `artwork-cache/<console>/` so it does not
-  ask again. Delete that file to retry, or put your own picture in `covers/<console>/`.
+  ask again (notes from versions before this change are asked once more). Delete that
+  file to retry, or put your own picture in `covers/<console>/`.
 - **Automatic update checks** run when the app opens and every 5 hours while it is open.
   DS, DSi, N64, NES, SNES, Genesis and 3DS run as separate programs, so no check happens
   while those games are running; one runs on return if 5 hours have passed. A found

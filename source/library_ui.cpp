@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT - AI1 Emu contributors, 2026.
 #include "library_ui.h"
 #include "app_version.h"
+#include "cover_names.h"
 #include "game_database.h"
 #include "platform_library.h"
 #include "runtime_paths.h"
@@ -416,7 +417,14 @@ std::vector<std::pair<std::string, std::string>> LibraryUI::missingCovers(int bu
   std::string dest = coverFor(game);
   // Only fill the download cache; covers/ holds the owner's own pictures.
   if (dest.rfind(base + "artwork-cache/", 0) != 0) continue;
-  if (cachedImageAvailable(dest) || fs::exists(dest + ".none")) continue;
+  if (cachedImageAvailable(dest)) continue;
+  if (fs::exists(dest + ".none")) {
+   // Notes from before simpler names and libretro's linked pictures were tried get one more look.
+   std::string note;
+   std::getline(std::ifstream(dest + ".none"), note);
+   if (!note.empty() && note.back() == '\r') note.pop_back();
+   if (note !=cover_names::oldNoneNote()) continue;
+  }
   bool queued = false;
   for (auto& o : out) if (o.second == dest) queued = true;
   if (queued) continue;

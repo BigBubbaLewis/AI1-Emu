@@ -110,6 +110,11 @@ int main() {
    assert(jobs[0].first == "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_3DS/master/Named_Boxarts/Pokemon%20Y%20%28USA%29%20%28En%2CJa%2CFr%2CDe%2CEs%2CIt%2CKo%29.png");
    assert(jobs[0].second == root + "/artwork-cache/3ds/Pokemon Y (USA) (En,Ja,Fr,De,Es,It,Ko)");
    fs::create_directories(root + "/artwork-cache/3ds");
+   // A note from before simpler names were tried is asked once more...
+   std::ofstream(jobs[0].second + ".none") << "No cover on libretro-thumbnails. Add your own in covers/.\n";
+   ui.setGames({rom, n3ds});
+   assert(ui.missingCovers(10).size() == 1);
+   // ...a current note is not.
    std::ofstream(jobs[0].second + ".none") << "none";
    ui.setGames({rom, n3ds});
    assert(ui.missingCovers(10).empty());
