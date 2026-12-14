@@ -19,6 +19,9 @@ inline Result prepare(std::string data, size_t ramSize, bool exactOnly, std::str
  auto footer = data.find("|<--Snip above here to create a raw sav");
  if (footer != std::string::npos) data.resize(footer);
  if (data.empty()) return Result::Empty;
+ // A short tail after the save is emulator information, not save data: mGBA and VBA add the
+ // cartridge clock (16 bytes in mGBA) to saves of games with one, such as Pokemon.
+ if (!exactOnly && data.size() > ramSize && data.size() - ramSize <= 64) data.resize(ramSize);
  if (data.size() > ramSize) return Result::TooBig;
  if (exactOnly && data.size() != ramSize) return Result::WrongSize;
  out = data;

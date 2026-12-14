@@ -18,6 +18,11 @@ int main() {
  assert(save_import::prepare(gba, 8 * 1024, false, out) == Result::TooBig);
  assert(save_import::message(Result::TooBig, 64 * 1024, 8 * 1024).find("64 KB") != std::string::npos);
  assert(save_import::message(Result::TooBig, 64 * 1024, 8 * 1024).find("8 KB") != std::string::npos);
+ // mGBA's 128 KB flash save with its 16-byte clock after it (a Pokemon hack's .sav): clock dropped.
+ std::string flash(128 * 1024, 'f');
+ assert(save_import::prepare(flash + std::string(16, '\x26'), 128 * 1024, false, out) == Result::Ok && out == flash);
+ // ...but not a much longer file.
+ assert(save_import::prepare(flash + std::string(4096, 'x'), 128 * 1024, false, out) == Result::TooBig);
  // DeSmuME .dsv: its text footer is removed.
  std::string ds(512 * 1024, 'c');
  std::string dsv = ds + "|<--Snip above here to create a raw sav by excluding this DeSmuME savedata footer:" + std::string(40, '\x01');
