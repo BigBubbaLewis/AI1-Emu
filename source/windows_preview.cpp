@@ -434,6 +434,10 @@ int main(int argc, char** argv) {
       std::error_code ec;
       fs::create_directories(fs::path(prefix).parent_path(), ec);
       std::ofstream(prefix + ".lastplayed") << std::time(nullptr);
+      // Play time: how long the app's window was open (for Azahar this includes time at
+      // its own game list after the game was stopped).
+      long long seconds = (long long)((SDL_GetTicks64() - started) / 1000);
+      recordSession(root, path, (long long)std::time(nullptr) - seconds, seconds);
      }
      SDL_ShowWindow(w);
      SDL_RaiseWindow(w);
@@ -573,7 +577,7 @@ int main(int argc, char** argv) {
    }
 #ifdef AI1EMU_DESKTOP_NETWORK
    if (!capture && !session && frameNo >= 60) {
-    if (!covers.offline()) for (auto& job : ui.missingCovers(4)) covers.add({job.first, job.second});
+    if (!covers.offline()) for (auto& job : ui.missingCovers(4)) covers.add({job.url, job.dest, job.alt});
     for (auto& done : covers.takeFinished()) ui.coverArrived(done);
    }
 #endif

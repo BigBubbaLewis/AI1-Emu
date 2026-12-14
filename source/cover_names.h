@@ -5,10 +5,9 @@
 // Name handling for libretro-thumbnails box art (used by the cover downloader).
 namespace cover_names {
 
-// Text of a "<dest>.none" note written before name fallbacks and links were followed.
-// Such notes are asked again once; newer notes start with a different line.
-inline const char* oldNoneNote() { return "No cover on libretro-thumbnails. Add your own in covers/."; }
-inline const char* noneNote() { return "No cover on libretro-thumbnails (also tried simpler names). Add your own in covers/."; }
+// First line of a "<dest>.none" note. A note with any other first line was written by an
+// older version that tried fewer places, and is asked again once.
+inline const char* noneNote() { return "No cover on libretro-thumbnails (also tried simpler names) or GameTDB. Add your own in covers/."; }
 
 inline std::string percentEncode(const std::string& name) {
  static const char* hex = "0123456789ABCDEF";

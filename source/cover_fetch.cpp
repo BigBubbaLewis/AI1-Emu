@@ -159,6 +159,8 @@ void CoverFetcher::run() {
    std::string target;
    if (status == 200 && links < 3 && !(target = cover_names::linkTarget(sink.data)).empty()) { url = cover_names::urlWithName(job.url, target); ++links; continue; }
    if (status == 404 && nextName < simpler.size()) { url = cover_names::urlWithName(job.url, simpler[nextName++]); links = 0; continue; }
+   // Not on libretro-thumbnails: GameTDB, by the game's own ID.
+   if (status == 404 && !job.alt.empty() && url != job.alt) { url = job.alt; nextName = simpler.size(); links = 3; continue; }
    break;
   }
   if (!ok) { failed = true; appLog("Covers: HTTPS error " + error + ", stopping until next launch"); return; }

@@ -2,10 +2,12 @@
 #include "library_ui.h"
 #include "platform_library.h"
 #include "game_database.h"
+#include "cover_names.h"
 #include <SDL.h>
 #include <filesystem>
 #include <fstream>
 #include <vector>
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <cstdlib>
@@ -104,20 +106,38 @@ int main() {
    auto n3ds = root + "/roms/Pokemon Y (USA) (En,Ja,Fr,De,Es,It,Ko).3ds";
    std::ofstream(n3ds, std::ios::binary) << "3ds";
    ui.setGames({rom, n3ds});
-   std::vector<std::pair<std::string, std::string>> jobs;
+   std::vector<LibraryUI::CoverJob> jobs;
    for (int i = 0; i < 4; ++i) for (auto& j : ui.missingCovers(1)) jobs.push_back(j);
    assert(jobs.size() == 1);
-   assert(jobs[0].first == "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_3DS/master/Named_Boxarts/Pokemon%20Y%20%28USA%29%20%28En%2CJa%2CFr%2CDe%2CEs%2CIt%2CKo%29.png");
-   assert(jobs[0].second == root + "/artwork-cache/3ds/Pokemon Y (USA) (En,Ja,Fr,De,Es,It,Ko)");
+   assert(jobs[0].url == "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_3DS/master/Named_Boxarts/Pokemon%20Y%20%28USA%29%20%28En%2CJa%2CFr%2CDe%2CEs%2CIt%2CKo%29.png");
+   assert(jobs[0].dest == root + "/artwork-cache/3ds/Pokemon Y (USA) (En,Ja,Fr,De,Es,It,Ko)");
+   assert(jobs[0].alt.empty()); // no NCSD header in this stand-in, so no GameTDB ID
    fs::create_directories(root + "/artwork-cache/3ds");
-   // A note from before simpler names were tried is asked once more...
-   std::ofstream(jobs[0].second + ".none") << "No cover on libretro-thumbnails. Add your own in covers/.\n";
+   // A note from a version that tried fewer places is asked once more...
+   std::ofstream(jobs[0].dest + ".none") << "No cover on libretro-thumbnails (also tried simpler names). Add your own in covers/.\n";
    ui.setGames({rom, n3ds});
    assert(ui.missingCovers(10).size() == 1);
    // ...a current note is not.
-   std::ofstream(jobs[0].second + ".none") << "none";
+   std::ofstream(jobs[0].dest + ".none") << cover_names::noneNote() << "\n";
    ui.setGames({rom, n3ds});
    assert(ui.missingCovers(10).empty());
+   // GameTDB is asked by the ID inside the file: a 3DS product code and a DS game code.
+   {
+    std::string cart(0x4200, '\0');
+    cart.replace(0x100, 4, "NCSD"); cart[0x120] = 0x20; // first partition at 0x20 * 0x200 = 0x4000
+    cart.replace(0x4100, 4, "NCCH"); cart.replace(0x4150, 10, "KTR-P-BD3E");
+    auto n3ds2 = root + "/roms/Some New 3DS Game (USA).3ds";
+    std::ofstream(n3ds2, std::ios::binary) << cart;
+    std::string nds(0x200, '\0'); nds.replace(0x0C, 4, "AMCP");
+    auto ds = root + "/roms/Some DS Game (Europe).nds";
+    std::ofstream(ds, std::ios::binary) << nds;
+    ui.setGames({n3ds2, ds});
+    auto found = ui.missingCovers(10);
+    assert(found.size() == 2);
+    std::vector<std::string> alts = {found[0].alt, found[1].alt};
+    assert(std::count(alts.begin(), alts.end(), "https://art.gametdb.com/3ds/box/US/BD3E.png") == 1);
+    assert(std::count(alts.begin(), alts.end(), "https://art.gametdb.com/ds/box/EN/AMCP.png") == 1);
+   }
    ui.coverArrived(key); // reloading a cover is safe and draws again
    ui.draw(false);
   }

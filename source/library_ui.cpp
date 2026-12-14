@@ -409,8 +409,49 @@ void LibraryUI::pumpArt(int maxUploads) {
  }
 }
 
-std::vector<std::pair<std::string, std::string>> LibraryUI::missingCovers(int budget) {
- std::vector<std::pair<std::string, std::string>> out;
+// GameTDB box art by the ID stored in the game file, for games libretro-thumbnails lacks:
+// 3DS product code (CTR-P-XXXX in the first NCCH), DS game code (header 0x0C), GameCube
+// and Wii disc ID (offset 0 of .iso/.gcm, 0x200 of .wbfs, 0x8000 of CISO, 0x58 of RVZ/WIA).
+static std::string gameTdbCover(const std::string& game) {
+ auto platform = detectPlatform(game);
+ auto ext = lower(fs::u8path(game).extension().string());
+ auto read = [&](uint64_t at, size_t n) {
+  std::string s(n, '\0');
+  std::ifstream f(fs::u8path(game), std::ios::binary);
+  if (!f.seekg(std::streamoff(at)) || !f.read(&s[0], std::streamsize(n))) return std::string();
+  return s;
+ };
+ std::string id, kind;
+ if (platform == Platform::N3DS && (ext == ".3ds" || ext == ".cci")) {
+  auto ncsd = read(0x100, 0x30);
+  if (ncsd.size() < 0x28 || ncsd.compare(0, 4, "NCSD") != 0) return "";
+  auto u8 = [&](size_t i) { return uint64_t((unsigned char)ncsd[i]); };
+  uint64_t offset = (u8(0x20) | u8(0x21) << 8 | u8(0x22) << 16 | u8(0x23) << 24) * 0x200;
+  auto ncch = read(offset + 0x100, 0x60);
+  if (ncch.size() < 0x60 || ncch.compare(0, 4, "NCCH") != 0) return "";
+  std::string product = ncch.substr(0x50, 10); // e.g. "KTR-P-BD3E"
+  if (product[3] != '-' || product[5] != '-') return "";
+  id = product.substr(6, 4); kind = "3ds/box";
+ } else if ((platform == Platform::DS || platform == Platform::DSi) && (ext == ".nds" || ext == ".dsi")) {
+  id = read(0x0C, 4); kind = "ds/box";
+ } else if (platform == Platform::GameCube || platform == Platform::Wii) {
+  uint64_t at = 0;
+  if (ext == ".wbfs") at = 0x200;
+  else if (ext == ".ciso") { if (read(0, 4) != "CISO") return ""; at = 0x8000; }
+  else if (ext == ".rvz" || ext == ".wia") at = 0x58;
+  else if (ext != ".iso" && ext != ".gcm") return "";
+  id = read(at, 6); kind = "wii/cover";
+ } else return "";
+ if (id.size() < 4) return "";
+ for (unsigned char c : id) if (!std::isalnum(c)) return "";
+ static const std::map<char, const char*> regions = {{'E', "US"}, {'P', "EN"}, {'J', "JA"}, {'K', "KO"}, {'D', "DE"},
+  {'F', "FR"}, {'S', "ES"}, {'I', "IT"}, {'H', "NL"}, {'U', "AU"}};
+  auto r = regions.find(id[3]);
+ return "https://art.gametdb.com/" + kind + "/" + (r == regions.end() ? "EN" : r->second) + "/" + id + ".png";
+}
+
+std::vector<LibraryUI::CoverJob> LibraryUI::missingCovers(int budget) {
+ std::vector<CoverJob> out;
  static const char* hexDigits = "0123456789ABCDEF";
  for (; budget > 0 && coverScan < all.size(); --budget) {
   const std::string& game = all[coverScan++];
@@ -421,21 +462,21 @@ std::vector<std::pair<std::string, std::string>> LibraryUI::missingCovers(int bu
   if (dest.rfind(base + "artwork-cache/", 0) != 0) continue;
   if (cachedImageAvailable(dest)) continue;
   if (fs::exists(dest + ".none")) {
-   // Notes from before simpler names and libretro's linked pictures were tried get one more look.
+   // Notes from versions that tried fewer places (no simpler names, links or GameTDB) get one more look.
    std::string note;
    std::getline(std::ifstream(dest + ".none"), note);
    if (!note.empty() && note.back() == '\r') note.pop_back();
-   if (note !=cover_names::oldNoneNote()) continue;
+   if (note == cover_names::noneNote()) continue;
   }
   bool queued = false;
-  for (auto& o : out) if (o.second == dest) queued = true;
+  for (auto& o : out) if (o.dest == dest) queued = true;
   if (queued) continue;
   std::string name = fs::path(dest).filename().string() + ".png", encoded;
   for (unsigned char c : name) {
    if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') encoded += char(c);
    else { encoded += '%'; encoded += hexDigits[c >> 4]; encoded += hexDigits[c & 15]; }
   }
-  out.push_back({"https://raw.githubusercontent.com/libretro-thumbnails/" + std::string(repo) + "/master/Named_Boxarts/" + encoded, dest});
+  out.push_back({"https://raw.githubusercontent.com/libretro-thumbnails/" + std::string(repo) + "/master/Named_Boxarts/" + encoded, dest, gameTdbCover(game)});
  }
  return out;
 }

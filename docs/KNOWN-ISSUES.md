@@ -37,7 +37,9 @@ means nobody has checked it on a Switch yet.
   libretro-thumbnails. Covers stored there as links to another picture are followed, and
   when the full name is missing a simpler one is tried: extra tags dropped
   (`Paper Mario (USA) (LodgeNet)` → `Paper Mario (USA)`), then only the first region
-  (`(USA, Canada)` → `(USA)`). A game that still has no match, such as a ROM hack, gets no
+  (`(USA, Canada)` → `(USA)`). DS, 3DS (`.3ds`/`.cci`), GameCube and Wii games are then
+  looked up on GameTDB by the ID stored in the game file (`.cia` files and Wii U are not
+  read). A game that still has no match, such as a ROM hack, gets no
   cover, and AI1 Emu writes `<name>.none` in `artwork-cache/<console>/` so it does not
   ask again (notes from versions before this change are asked once more). Delete that
   file to retry, or put your own picture in `covers/<console>/`.

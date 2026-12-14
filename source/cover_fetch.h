@@ -12,7 +12,8 @@
 // asked for again; a network failure stops the run quietly until the next launch.
 class CoverFetcher {
 public:
- struct Job { std::string url, dest; }; // dest: cover path without extension
+ // dest: cover path without extension; alt: tried when url has no cover (GameTDB), may be "".
+ struct Job { std::string url, dest, alt; };
  ~CoverFetcher();
  void add(Job job);
  std::vector<std::string> takeFinished(); // dests saved since the last call

@@ -27,6 +27,6 @@ int main() {
  assert(mk.size() == 2 && mk[0] == "Mario Kart DS (USA, Australia).png" && mk[1] == "Mario Kart DS (USA).png");
  assert(fallbacks("Pokemon Vega.png").empty());
  assert(fallbacks("Super Mario 64 (USA).png").empty());
- assert(std::string(oldNoneNote()) != noneNote());
+ assert(std::string(noneNote()).find("GameTDB") != std::string::npos);
  std::cout << "PASS: cover names follow libretro links and try simpler names\n";
 }

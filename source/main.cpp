@@ -427,7 +427,7 @@ int main() {
    }
    // Covers missing from the SD card download in the background and appear as they land.
    if (!coversStarted && libraryFrames >= 60 && !startupCheckPending && updater.phase() != OnlineUpdater::Checking) { coversStarted = true; appLog("Looking for missing covers"); }
-   if (coversStarted && !covers.offline()) for (auto& job : ui.missingCovers(4)) covers.add({job.first, job.second});
+   if (coversStarted && !covers.offline()) for (auto& job : ui.missingCovers(4)) covers.add({job.url, job.dest, job.alt});
    for (auto& done : covers.takeFinished()) ui.coverArrived(done);
    ui.updateButton = updater.label();
    ui.updateStatus = updater.message();

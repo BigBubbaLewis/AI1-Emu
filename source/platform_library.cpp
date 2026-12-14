@@ -19,7 +19,13 @@ const std::vector<PlatformInfo>& platforms(){static const std::vector<PlatformIn
  {Platform::GBA,"gba","Game Boy Advance","GBA",""},{Platform::GB,"gb","Game Boy","GB",""},{Platform::GBC,"gbc","Game Boy Color","GBC",""},
  {Platform::NES,"nes","Nintendo Entertainment System","NES","fceumm.nro"},{Platform::SNES,"snes","Super Nintendo","SNES","snes9x.nro"},
  {Platform::Genesis,"genesis","Sega Genesis / Mega Drive","Genesis","genesis-plus-gx.nro"},{Platform::MasterSystem,"sms","Sega Master System","SMS","genesis-plus-gx.nro"},{Platform::GameGear,"gg","Sega Game Gear","GG","genesis-plus-gx.nro"},{Platform::SegaCD,"segacd","Sega CD / Mega-CD","Sega CD","genesis-plus-gx.nro"},{Platform::PS1,"ps1","Sony PlayStation","PS1","pcsx-rearmed.nro"},
- {Platform::DS,"nds","Nintendo DS","DS","melonds.nro"},{Platform::DSi,"dsi","Nintendo DSi (experimental)","DSi","melonds.nro"},{Platform::N64,"n64","Nintendo 64 (experimental)","N64","mupen64plus-next.nro"},{Platform::N3DS,"3ds","Nintendo 3DS (experimental)","3DS","dekopon.nro"}
+ {Platform::DS,"nds","Nintendo DS","DS","melonds.nro"},{Platform::DSi,"dsi","Nintendo DSi (experimental)","DSi","melonds.nro"},{Platform::N64,"n64","Nintendo 64 (experimental)","N64","mupen64plus-next.nro"},{Platform::N3DS,"3ds",
+#ifdef __SWITCH__
+ "Nintendo 3DS (experimental)", // Dekopon on Switch
+#else
+ "Nintendo 3DS", // Azahar on PC: the owner reports it runs well (short stutters while starting)
+#endif
+ "3DS","dekopon.nro"}
 #ifndef __SWITCH__
  // PC only for now: PSP (PPSSPP, not built for Switch yet); GameCube, Wii, PS2 and Wii U open
  // in their own emulator apps (Dolphin, PCSX2, Cemu), bundled beside AI1 Emu.

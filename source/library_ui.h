@@ -87,8 +87,10 @@ struct LibraryUI {
  void pumpArt(int maxUploads = 3);  // upload decoded covers (main thread)
  bool artIdle();                     // true when no cover is waiting to load (tests)
  // Missing covers, found a few games per call so the library stays smooth.
- // Each result is {download URL, cover path without extension}.
- std::vector<std::pair<std::string, std::string>> missingCovers(int budget);
+ // url: libretro-thumbnails; dest: cover path without extension; alt: GameTDB by the
+ // game's ID read from the file (DS, 3DS, GameCube, Wii), or "" when there is none.
+ struct CoverJob { std::string url, dest, alt; };
+ std::vector<CoverJob> missingCovers(int budget);
  void coverArrived(const std::string& pathWithoutExtension); // reload a downloaded cover
  size_t coverScan = 0;
 
