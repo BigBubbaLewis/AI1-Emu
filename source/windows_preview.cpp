@@ -369,9 +369,8 @@ int main(int argc, char** argv) {
   SDL_Texture* gameTexture = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 240, 160);
   auto showFrame = [&](int seed) { frame = fakeFrame(seed); SDL_UpdateTexture(gameTexture, nullptr, frame.data(), 240 * 4); if (session) session->captureFrame(frame.data(), 240, 160, 240 * 4, 1); };
   std::vector<char> fakeState(64 * 1024, 7);
-#if defined(__ANDROID__)
-  lan::LanSync wifiSync; // home Wi-Fi sync of games and saves with the PC (lan_share.h)
-#endif
+  // Home Wi-Fi sync of games and saves with the PC (lan_share.h); on a PC, with another PC.
+  lan::LanSync wifiSync;
   auto startGame = [&](const std::string& path, bool resume) {
 #ifdef AI1EMU_DESKTOP_GAMES
    if (!capture) {
@@ -539,10 +538,9 @@ int main(int argc, char** argv) {
     }
     auto runner = runnerFor(platform);
     if (runner.empty()) { ui.toast("This console's emulator is not in this build yet."); return; }
-#if defined(__ANDROID__)
-    // A newer save of this game on the PC (played on another device) comes first.
+    // A newer save of this game on the PC (played on another device) comes first. On a PC this
+    // is another PC it synced with (Settings > Library > Sync with another PC).
     if (wifiSync.pcFound() && !wifiSync.busy()) { ui.showLaunching(path); wifiSync.beforeGame(root, path); }
-#endif
     SDL_HideWindow(w);
     if (!runRunner(runner, {path, root, std::to_string(int(platform)), resume ? "resume" : "play", ui.coverFor(path)})) ui.toast("Could not start this console's emulator.");
     else {
@@ -557,9 +555,7 @@ int main(int argc, char** argv) {
     SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
     ui.reloadData();
     ui.select(path);
-#if defined(__ANDROID__)
     wifiSync.afterGame(root, ui.all, path); // this game's save goes to the PC
-#endif
     std::string line;
     { std::ifstream errors(root + "launch-error.txt"); if (errors && std::getline(errors, line) && !line.empty()) ui.toast(line); }
     std::remove((root + "launch-error.txt").c_str());
@@ -708,7 +704,30 @@ int main(int argc, char** argv) {
   Uint64 wifiHintAt = (!ui.settings.lanShare && !ui.settings.wifiHintShown && !capture) ? SDL_GetTicks64() + 2500 : 0;
   // A device asking to pair (lan_share.h): the player allows it here, comparing the code.
   bool pairAsked = false, forgetAsked = false;
+  // Syncing with another PC (lan_share.h, this PC acting as its device): Sync now, and by itself a
+  // moment after opening once it has found one (home-pc.txt), like Android and Switch.
+  bool pcSyncReported = true;
+  std::error_code pcEc;
+  Uint64 pcSyncAt = !capture && fs::exists(fs::u8path(root + "home-pc.txt"), pcEc) ? SDL_GetTicks64() + 5000 : 0;
+  auto pcSyncNow = [&] {
+   if (capture) return;
+   if (wifiSync.busy()) { ui.toast("Already syncing with another PC"); return; }
+   wifiSync.start(root, ui.all, true, false); pcSyncReported = false;
+  };
   auto wifiTick = [&] {
+   if (wifiShare.running() && !session && wifiShare.takeGamesReceived() > 0) { ui.setGames(scanLibrary(root)); ui.toast("Games arrived over home Wi-Fi"); }
+   if (pcSyncAt && SDL_GetTicks64() > pcSyncAt && !session) { pcSyncAt = 0; wifiSync.start(root, ui.all, true, true); pcSyncReported = false; }
+   {
+    std::string status; bool done = false, quiet = true; int games = 0, saves = 0;
+    if (wifiSync.poll(status, done, games, saves, quiet) && !status.empty()) ui.pcSyncStatus = status;
+    if (done && !pcSyncReported) {
+     pcSyncReported = true;
+     bool look = wifiSync.takeExtrasChanged();
+     if (!quiet || games > 0 || saves > 0 || look) ui.toast(ui.pcSyncStatus);
+     if (games > 0) ui.setGames(scanLibrary(root));
+     if (look) ui.reloadLook(); else if (saves > 0) ui.reloadData();
+    }
+   }
    if (wifiShare.running() && ui.all.size() != wifiShared) wifiGames(); // library rescanned
    ui.pairedDevices = wifiShare.running() ? wifiShare.pairedCount() : 0;
    if (wifiShare.takeLookChanged() && !session) ui.reloadLook(); // a device sent songs or settings
@@ -750,6 +769,9 @@ int main(int argc, char** argv) {
      if (cmd.type == LibraryUI::Command::Launch) startGame(cmd.path, cmd.resume);
      if (cmd.type == LibraryUI::Command::AddFolder && !capture) pickFolder();
      if (cmd.type == LibraryUI::Command::WifiGames && !capture) wifiGames();
+#if !defined(__ANDROID__)
+     if (cmd.type == LibraryUI::Command::WifiSyncPc) pcSyncNow();
+#endif
      if (cmd.type == LibraryUI::Command::Update) updateHelp(cmd.path);
      if (cmd.type == LibraryUI::Command::Quit) running = false;
      if (cmd.type == LibraryUI::Command::Search) { std::string q; if (showKeyboard("Search your games", ui.query, q)) ui.setQuery(q); }
@@ -780,6 +802,9 @@ int main(int argc, char** argv) {
     if (cmd.type == LibraryUI::Command::Launch) startGame(cmd.path, cmd.resume);
     if (cmd.type == LibraryUI::Command::AddFolder && !capture) pickFolder();
     if (cmd.type == LibraryUI::Command::WifiGames && !capture) wifiGames();
+#if !defined(__ANDROID__)
+    if (cmd.type == LibraryUI::Command::WifiSyncPc) pcSyncNow();
+#endif
 #if !defined(__ANDROID__)
     if (cmd.type == LibraryUI::Command::ForgetDevices && !pairAsked) {
      ui.askTitle = "Forget paired devices?";

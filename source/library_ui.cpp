@@ -685,13 +685,23 @@ void LibraryUI::moveGrid(uint32_t down) {
  if (down & pad::A) launch(view[gridIndex], false);
 }
 
+// The home Wi-Fi rows end the Library page: on a PC "Share games on home Wi-Fi" then "Sync
+// with another PC"; on devices "Sync with your PC". wifiRows(): how many there are.
+static constexpr int wifiRows() {
+#if defined(RETROVERSE_WINDOWS_PREVIEW) && !defined(__ANDROID__)
+ return 2;
+#else
+ return 1;
+#endif
+}
+
 int LibraryUI::settingRows() const {
  switch (section) {
  case SecLibrary:
 #if defined(__ANDROID__)
   return 6; // sort order, home style, player, "Add a game folder", sync music and settings, home Wi-Fi
 #elif defined(RETROVERSE_WINDOWS_PREVIEW)
-  return 5; // sort order, home style, player, "Add a game folder" (system folder picker), home Wi-Fi
+  return 6; // sort order, home style, player, "Add a game folder" (system folder picker), share on home Wi-Fi, sync with another PC
 #else
   return 5; // sort order, home style, player, sync music and settings, home Wi-Fi ("Get games from your PC")
 #endif
@@ -728,7 +738,7 @@ void LibraryUI::moveSettings(uint32_t down) {
  if (down & pad::Right) adjustSetting(1);
  if (down & pad::A) activateSetting();
 #if defined(RETROVERSE_WINDOWS_PREVIEW) && !defined(__ANDROID__)
- if ((down & pad::X) && section == SecLibrary && settingRow == settingRows() - 1 && pairedDevices > 0) { pending.type = Command::ForgetDevices; return; }
+ if ((down & pad::X) && section == SecLibrary && settingRow == settingRows() - 2 && pairedDevices > 0) { pending.type = Command::ForgetDevices; return; }
 #endif
  if ((down & pad::X) && section == SecThemes) {
   if (saveCustomTheme(root, settings)) toast("Saved as My theme"); else toast("Could not save the theme to the SD card");
@@ -744,7 +754,7 @@ void LibraryUI::adjustSetting(int d) {
   if (settingRow == 2) { switchPlayer(cycle(activePlayer(root), maxPlayers)); return; }
 #if defined(RETROVERSE_WINDOWS_PREVIEW) && !defined(__ANDROID__)
   // PC: "Share games on home Wi-Fi" switches on and off; the app starts or stops sharing.
-  if (settingRow == settingRows() - 1) { settings.lanShare = !settings.lanShare; pending.type = Command::WifiGames; }
+  if (settingRow == settingRows() - 2) { settings.lanShare = !settings.lanShare; pending.type = Command::WifiGames; }
 #else
   if (settingRow == settingRows() - 2) settings.syncExtras = !settings.syncExtras;
 #endif
@@ -825,6 +835,8 @@ void LibraryUI::activateSetting() {
 #endif
 #if !defined(RETROVERSE_WINDOWS_PREVIEW) || defined(__ANDROID__)
  if (section == SecLibrary && settingRow == settingRows() - 1) { pending.type = Command::WifiGames; return; }
+#else
+ if (section == SecLibrary && settingRow == settingRows() - 1) { pending.type = Command::WifiSyncPc; return; }
 #endif
  adjustSetting(1);
 }
@@ -1639,7 +1651,7 @@ void LibraryUI::drawSettings() {
  else if (section == SecUpdates) { hints = {{"A", updateButton}, {"B", "Back"}}; bits = {pad::A, pad::B}; }
  else if (section == SecLibrary && settingRow == 3) { hints = {{"A", "Choose folder"}, {"B", "Back"}}; bits = {pad::A, pad::B}; }
 #if defined(RETROVERSE_WINDOWS_PREVIEW) && !defined(__ANDROID__)
- else if (section == SecLibrary && settingRow == settingRows() - 1 && pairedDevices > 0) { hints = {{"A", "Change"}, {"X", "Forget devices"}, {"B", "Back"}}; bits = {pad::A, pad::X, pad::B}; }
+ else if (section == SecLibrary && settingRow == settingRows() - wifiRows() && pairedDevices > 0) { hints = {{"A", "Change"}, {"X", "Forget devices"}, {"B", "Back"}}; bits = {pad::A, pad::X, pad::B}; }
 #endif
  else if (section == SecThemes) { hints = {{"A", "Change"}, {"X", "Save my theme"}, {"B", "Back"}}; bits = {pad::A, pad::X, pad::B}; }
  else { hints = {{"A", "Change"}, {"B", "Back"}}; bits = {pad::A, pad::B}; }
@@ -1668,7 +1680,8 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
   rows.push_back({"Add a game folder", "Pick a folder of games or mods. Games in its subfolders are found too", 2, {}, 0});
 #endif
 #if defined(RETROVERSE_WINDOWS_PREVIEW) && !defined(__ANDROID__)
-  rows.push_back({"Share games on home Wi-Fi", wifiStatus.empty() ? std::string("Your phone and Switch get the games and saves on this PC over home Wi-Fi") : wifiStatus, 1, {}, settings.lanShare});
+  rows.push_back({"Share games on home Wi-Fi", wifiStatus.empty() ? std::string("Your phone, Switch and other PCs sync games and saves with this PC over home Wi-Fi") : wifiStatus, 1, {}, settings.lanShare});
+  rows.push_back({"Sync with another PC", pcSyncStatus.empty() ? std::string("Get the games and saves on AI1 Emu on another PC at home, and send it yours. Turn on sharing on that PC") : pcSyncStatus, 2, {"Sync now"}, 0});
 #else
   rows.push_back({"Sync music and settings", "Songs in themes/music, your theme, sounds and text size follow you between your PC and devices", 1, {}, settings.syncExtras});
   rows.push_back({"Sync with your PC", wifiStatus.empty() ? std::string("Games and saves sync by themselves on your home Wi-Fi") : wifiStatus, 2, {"Sync now"}, 0});
@@ -1750,15 +1763,15 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
  }
  if (section == SecLibrary) {
   int iy = ry + 10, ch = std::min(170, y + h + 30 - iy); // shorter below the Wi-Fi row
-  int lines = std::max(2, (ch - 84) / 22);
+  int lines = ch < 130 ? std::max(1, (ch - 62) / 22) : std::max(2, (ch - 84) / 22); // short card: no games count line
   p.shadow(x, iy, w, ch, p.radius(12), 1);
   p.round(x, iy, w, ch, p.radius(12), t.surf);
   // With the Wi-Fi row highlighted, the card explains home Wi-Fi sync and its limits.
-  if (sectionFocus && settingRow == settingRows() - 1) {
+  if (sectionFocus && settingRow >= settingRows() - wifiRows()) {
    p.icon(Icon::Wifi, x + 36, iy + 38, 26, t.acc);
    p.text("How home Wi-Fi sync works", x + 64, iy + 26, 17, t.text, ui::Bold, w - 90);
 #if defined(RETROVERSE_WINDOWS_PREVIEW) && !defined(__ANDROID__)
-   const char* how = "Your phone and Switch find this PC and copy its games and saves by themselves, once you allow each one here (it shows a code to compare). Keep AI1 Emu open, on the same home Wi-Fi; nothing goes over the internet. The newer save wins and the one it replaces is kept in saves/wifi-backups. Not synced: save states, and saves made in other emulator apps.";
+   const char* how = "Your phone, Switch or another PC finds this PC, once you allow each one here (it shows a code to compare). Games go both ways: each gets the games it lacks and sends this PC its own. To sync with another PC, turn on sharing there and choose Sync now here. Keep AI1 Emu open, on the same home Wi-Fi; nothing goes over the internet. The newer save wins and the one it replaces is kept in saves/wifi-backups. Not synced: save states, and saves made in other emulator apps.";
 #elif defined(__ANDROID__)
    const char* how = "On your PC: turn on Share games on home Wi-Fi in AI1 Emu and keep it open. The first time, choose Sync now here and allow this device on the PC (the codes match). Then games and saves sync by themselves on the same home Wi-Fi, when AI1 Emu opens and after each game. The newer save wins; the one it replaces is kept in saves/wifi-backups. Not synced: save states, Azahar and Dolphin saves.";
 #else
@@ -1775,7 +1788,7 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
 #else
   p.paragraph("Copy your own game files into /switch/ai1emu/roms/<console>/ on the SD card, for example roms/gba/. Covers go in covers/<console>/ with the same name as the game file, or use the AI1 Emu artwork tool on a PC.", x + 64, iy + 54, 15, t.muted, w - 100, 22, lines);
 #endif
-  p.text(std::to_string(all.size()) + " games found \xC2\xB7 " + std::to_string(consoles.size()) + " consoles", x + 64, iy + ch - 34, 14, t.muted, ui::Bold, w - 100);
+  if (ch >= 130) p.text(std::to_string(all.size()) + " games found \xC2\xB7 " + std::to_string(consoles.size()) + " consoles", x + 64, iy + ch - 34, 14, t.muted, ui::Bold, w - 100);
   }
  }
  if (section == SecUpdates) {

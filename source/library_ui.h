@@ -23,7 +23,7 @@ struct LibraryUI {
  static constexpr int tabCount = 3;
  enum Section { SecLibrary, SecGameplay, SecControls, SecThemes, SecSound, SecDisplay, SecUpdates, SecAwards, SecAbout, SectionCount };
  struct Command {
-  enum Type { None, Launch, Quit, Search, Update, AddFolder, WifiGames, ForgetDevices } type = None;
+  enum Type { None, Launch, Quit, Search, Update, AddFolder, WifiGames, ForgetDevices, WifiSyncPc } type = None;
   std::string path;
   bool resume = false;
  };
@@ -84,6 +84,7 @@ struct LibraryUI {
  bool updateBusy = false;
  bool updateRequested = false;
  std::string wifiStatus; // home Wi-Fi sharing / download progress, shown under its Library row
+ std::string pcSyncStatus; // PC: syncing with another PC (Settings > Library > Sync with another PC)
  // A yes / no question over the whole screen (A yes, B no), e.g. a device asking to pair.
  // askAnswer becomes 1 (yes) or 2 (no) when answered; the caller resets it to 0.
  std::string askTitle, askText, askYes = "Allow", askNo = "Don't allow";

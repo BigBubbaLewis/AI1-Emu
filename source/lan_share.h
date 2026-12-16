@@ -2,9 +2,11 @@
 #pragma once
 // Home Wi-Fi sync. The PC app shares the games and saves in its library with AI1 Emu on
 // the same home network (LanShare). Android and Switch find the PC by themselves (LanSync):
-// they download the games they do not have yet into roms/<console>/, and keep each game's
-// saves the same as the PC's: the newer save wins and the one it replaces is kept in
-// saves/wifi-backups/<date>/.
+// they download the games they do not have yet into roms/<console>/, send the PC the games it
+// does not have (into its roms/<console>/), and keep each game's saves the same as the PC's:
+// the newer save wins and the one it replaces is kept in saves/wifi-backups/<date>/.
+// A PC syncs with another PC the same way (Settings > Library > Sync with another PC): it is
+// then a device of the other PC, and never finds its own sharing.
 //
 // Nothing goes through the internet or a server: the PC answers only devices with a
 // home-network address, and only for the games in its library and their saves. Sharing
@@ -22,7 +24,7 @@
 // Deleting a save is not synced, so a save can never be lost to a deletion elsewhere.
 //
 // Protocol (plain HTTP/1.0 on TCP port 47110; discovery on UDP port 47111):
-//   UDP "AI1EMU?1"                   -> "AI1EMU!1 <tcp port> <PC name>"
+//   UDP "AI1EMU?1 [token]"           -> "AI1EMU!1 <tcp port> <PC name>" (not to its own token)
 //   GET /list                        -> "AI1EMU-LIST 1", then per game
 //                                       "G\t<game>\t<console slug>\t<name>" followed by its files
 //                                       "F\t<file>\t<size>\t<file name>" (a .cue's tracks too)
@@ -31,6 +33,9 @@
 //                                       each followed by "S\t<part>\t<size>\t<unix time>\t<sha256>"
 //   GET /save?k=<key>&s=<part>       -> one save file
 //   PUT /save?k=<key>&s=<part>       -> replaces it (X-Mtime: <unix time>); old copy backed up
+//   GET /part?c=<slug>&n=<file>&t=<size> -> "AI1EMU-PART <bytes the PC has> <1 when complete>"
+//   PUT /game?c=<slug>&n=<file>&t=<size> -> a game file from the device (X-From: the bytes the
+//                                       PC has, so a dropped upload carries on); 507 when full
 //   GET /pair[?ask=1]                -> "AI1EMU-PAIR OK", "NEW" (not paired; ask=1 asks the PC),
 //                                       "WAIT <code>", "NO" or "BUSY" (always 200)
 // Every request carries "X-AI1-Device: <secret>" and "X-AI1-Name: <url-encoded device name>";
@@ -57,6 +62,9 @@ namespace lan {
 extern int tcpPort, udpPort;
 // Tests: listen on 127.0.0.1 only (no firewall prompt on the desktop while tests run).
 extern bool loopbackOnly;
+// A PC syncing with another PC skips its own sharing when it looks for one. Tests run the PC
+// and the device in one program, so they turn this off.
+extern bool skipOwnShare;
 
 struct SharedFile { std::string path, name; uint64_t size = 0; };
 struct SharedGame { std::string slug, name; std::vector<SharedFile> files; };
@@ -93,6 +101,8 @@ public:
  int takeReceived() { return received.exchange(0); }
  // A device sent songs or settings since the last call: reload settings and the playlist.
  bool takeLookChanged() { return lookChanged.exchange(false); }
+ // Game files a device sent since the last call (rescan the library).
+ int takeGamesReceived() { return gamesIn.exchange(0); }
  // A device waiting to pair (its name and code), or false. answerPair: the player's choice.
  bool pairRequest(std::string& device, std::string& code);
  void answerPair(bool allow);
@@ -105,7 +115,7 @@ private:
  void client(intptr_t socket);
  std::thread thread;
  std::atomic<bool> stopping{false};
- std::atomic<int> active{0}, count{0}, received{0};
+ std::atomic<int> active{0}, count{0}, received{0}, gamesIn{0};
  std::atomic<bool> lookChanged{false};
  mutable std::mutex lock;
  std::vector<SharedGame> games;
@@ -155,12 +165,13 @@ private:
  bool pairWithPc(const Job& job, const std::string& pc); // true when the PC allows this device
  int syncSaves(const Job& job, const std::vector<std::string>& games, int timeoutMs);
  int getGames(const Job& job, std::vector<std::string>& added);
+ int sendGames(const Job& job); // the device's games the PC does not have; -1: PC too old or gone
  void say(const std::string& s);
  std::thread thread;
  std::atomic<bool> stopping{false}, finished{true}, changed{false}, quietRun{true};
  std::atomic<int> gotGames{0}, gotSaves{0}, clashes{0}; // clashes: saves changed on both sides
  std::atomic<int> tooBigGames{0}; // games over 4 GB that this SD card (FAT32) cannot hold
- std::atomic<int> gotSongs{0};
+ std::atomic<int> gotSongs{0}, sentGames{0};
  std::atomic<bool> gotSettings{false}, extrasChanged{false};
  std::atomic<uint32_t> pcIp{0};
  std::atomic<int> pcPort{tcpPort};

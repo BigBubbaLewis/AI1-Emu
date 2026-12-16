@@ -48,6 +48,7 @@ int main() {
  assert(lan::autotuneDeviceOf("0123456789abcdef/n64/a.profile") == "0123456789abcdef" && lan::autotuneDeviceOf("nope/n64/a.profile").empty());
 
  lan::loopbackOnly = true;
+ lan::skipOwnShare = false; // the PC and the device are one program here
  lan::tcpPort = 47190; lan::udpPort = 47191; // not the real ports: a copy of AI1 Emu may be sharing on this PC
  fs::path base = fs::temp_directory_path() / "ai1emu-lan-test";
  fs::remove_all(base);
@@ -231,6 +232,28 @@ int main() {
   assert(!setActivePlayer(dev, 4));
  }
 
+ // 6e. Games go both ways: the device sends the PC the games it does not have (a disc's track
+ //     first), carrying on from what the PC already got; files the PC has are not sent again.
+ {
+  std::string mine;
+  for (int i = 0; i < 600000; ++i) mine += char('A' + (i * 13 + i / 777) % 26);
+  put(dev + "roms/snes/Mine.sfc", mine);
+  put(dev + "roms/ps1/Trip.cue", "FILE \"Trip.bin\" BINARY\n  TRACK 01 MODE2/2352\n");
+  put(dev + "roms/ps1/Trip.bin", std::string(250000, 'T'));
+  // Marked bytes in the PC's .part stay, which shows only the rest was sent.
+  put(pc + "roms/snes/Mine.sfc.part", std::string(200000, 'Y'));
+  runSync(sync, dev, true, games, saves);
+  assert(get(pc + "roms/snes/Mine.sfc") == std::string(200000, 'Y') + mine.substr(200000));
+  assert(!fs::exists(pc + "roms/snes/Mine.sfc.part"));
+  assert(get(pc + "roms/ps1/Trip.bin") == std::string(250000, 'T') && fs::exists(pc + "roms/ps1/Trip.cue"));
+  assert(lastStatus.find("Sent 2 games") != std::string::npos);
+  assert(share.takeGamesReceived() == 3 && share.takeGamesReceived() == 0);
+  assert(!fs::exists(pc + "roms/gba/Alpha.gba.part")); // a game the PC has is not sent
+  assert(share.start(pc, scanLibrary(pc), error));
+  runSync(sync, dev, true, games, saves);
+  assert(games == 0 && lastStatus.find("Sent") == std::string::npos && share.takeGamesReceived() == 0);
+ }
+
  share.stop();
  // 7. PC gone: an automatic sync says so quietly and changes nothing.
  lan::LanSync later;
@@ -244,6 +267,6 @@ int main() {
  fs::remove_all(base);
  share.forgetDevices();
  assert(share.pairedCount() == 0 && !fs::exists(pc + "wifi-paired.txt"));
- std::puts("PASS: home Wi-Fi sync pairs with the PC's permission (unpaired and refused devices get nothing), finds the PC, copies games with their tracks (not Wii U), syncs saves both ways with backups, newer wins, PSP memory stick, AutoTune profiles one way per device, songs and settings both ways (newer look wins, other settings stay, can be turned off), each player's saves apart, path tricks refused, PC gone is quiet");
+ std::puts("PASS: home Wi-Fi sync pairs with the PC's permission (unpaired and refused devices get nothing), finds the PC, copies games with their tracks (not Wii U) and sends the PC the device's games (resuming), syncs saves both ways with backups, newer wins, PSP memory stick, AutoTune profiles one way per device, songs and settings both ways (newer look wins, other settings stay, can be turned off), each player's saves apart, path tricks refused, PC gone is quiet");
  return 0;
 }

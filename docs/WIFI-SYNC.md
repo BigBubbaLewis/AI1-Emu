@@ -12,9 +12,19 @@ Copy your games and keep your saves the same on every device, without accounts o
 
 **Pairing (in development, 0.5.29).** The PC only shares with devices you allowed, so other people on the same Wi-Fi can't copy your games or saves. Each device keeps a random secret in `wifi-device.txt` and the PC keeps a fingerprint (SHA-256) of each allowed one in `wifi-paired.txt`. An automatic sync from a device that isn't allowed yet gets nothing and doesn't make the PC ask; only **Sync now** asks. On the PC, highlight **Share games on home Wi-Fi** and press **X** to forget every paired device. Sync traffic is not encrypted, so use it on your own home network. Checked with the host test (an unpaired device gets nothing, a refused one gets nothing, an allowed one syncs, forgetting works); not yet tried on a real device. Devices that synced before pairing existed need to pair once.
 
+**PC to PC** (in development, 0.5.29)
+
+Two PCs sync the same way: one shares, the other syncs with it.
+
+1. On the PC that has the games, turn on **Settings → Library → Share games on home Wi-Fi**.
+2. On the other PC, choose **Settings → Library → Sync with another PC → Sync now**, and allow it on the first PC when the codes match.
+
+The second PC then gets the games and saves it doesn't have, sends its own games and saves to the first PC, and syncs by itself a few seconds after AI1 Emu opens (and before and after each game) from then on. A PC never finds its own sharing. The first PC can sync with your Switch and phone at the same time. Checked with the host test only (one program acting as both PCs); not yet between two real PCs.
+
 **What happens then**
 
 - Games on the PC that the device doesn't have are copied into the device's `roms/<console>/` folders (a `.cue` brings its tracks). The device's library updates when they arrive.
+- **Games go both ways** (in development, 0.5.29): the device also sends the PC the games it has that the PC doesn't (a disc's tracks first, the game file last), into the PC's `data/roms/<console>/`. If the Wi-Fi drops, the next try carries on from what the PC already got (kept in a `.part` file there). The PC lists them when they arrive. The PC needs room for the game plus 256 MB; otherwise the device says so and sends it next time. Checked with the host test only.
 - If the Wi-Fi drops during a game download, the device reconnects and carries on from where it stopped (up to 6 tries). What it already got is kept in a `.part` file, so the next sync continues from there too. The Switch doesn't auto-sleep while a sync runs. (In development, 0.5.29; checked with the host test only.)
 - Switch SD cards formatted as FAT32 can't hold files of 4 GB or more (some 3DS games). The Switch skips those games and says so; formatting the card as exFAT allows them.
 - Saves sync **when AI1 Emu opens, before a game starts, and after a game closes**. If a save changed on one side, that side's save is copied to the other. If it changed on both, the **newer** save wins.

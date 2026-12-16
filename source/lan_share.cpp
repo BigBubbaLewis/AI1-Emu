@@ -298,6 +298,7 @@ std::string autotuneOwnDevice(const std::string& root) {
 }
 
 bool loopbackOnly = false;
+bool skipOwnShare = true;
 int tcpPort = 47110, udpPort = 47111;
 
 bool isPrivateIPv4(uint32_t a) {
@@ -472,6 +473,14 @@ std::string randomHex(size_t bytes) {
  for (size_t i = 0; i < bytes; ++i) { unsigned v = rd() & 255; out += hex[v >> 4]; out += hex[v & 15]; }
  return out;
 }
+// Sent when this program looks for a PC; its own sharing does not answer it (PC-to-PC sync).
+const std::string& ownToken() { static const std::string t = randomHex(8); return t; }
+// A game file name a device may send: one name, no folders or tricks.
+bool safeGameName(const std::string& n) {
+ if (n.empty() || n.size() > 240 || n == "." || n == ".." || n.find_first_of("/\\:*?\"<>|") != std::string::npos) return false;
+ for (unsigned char c : n) if (c < 32) return false;
+ return lower(n).size() < 5 || lower(n).compare(n.size() - 5, 5, ".part") != 0;
+}
 } // namespace
 
 bool LanShare::isPaired(const std::string& secret) {
@@ -589,7 +598,8 @@ void LanShare::serve() {
   if (FD_ISSET(u, &set)) {
    char msg[64] = {}; sockaddr_in from{}; socklen_t len = sizeof from;
    int n = int(recvfrom(u, msg, sizeof msg - 1, 0, (sockaddr*)&from, &len));
-   if (n >= 8 && !std::memcmp(msg, "AI1EMU?1", 8) && isPrivateIPv4(ntohl(from.sin_addr.s_addr))) {
+   bool own = skipOwnShare && n > 9 && std::string(msg + 9, size_t(n - 9)) == ownToken();
+   if (n >= 8 && !own && !std::memcmp(msg, "AI1EMU?1", 8) && isPrivateIPv4(ntohl(from.sin_addr.s_addr))) {
     std::string reply = "AI1EMU!1 " + std::to_string(tcpPort) + " " + pcName();
     sendto(u, reply.data(), int(reply.size()), 0, (sockaddr*)&from, len);
    }
@@ -707,6 +717,44 @@ void LanShare::client(intptr_t socket) {
   reply("200 OK", "OK\n");
   return;
  }
+ // A device sending a game this PC does not have, one file at a time; a dropped upload
+ // carries on from the .part file. The library lists it once the app rescans.
+ if ((method == "GET" && path.rfind("/part?", 0) == 0) || (method == "PUT" && path.rfind("/game?", 0) == 0)) {
+  auto q = query(path);
+  std::string slug = q["c"], name = q["n"];
+  bool known = false;
+  for (auto& info : platforms()) if (slug == info.slug && info.id != Platform::Unknown) known = true;
+  uint64_t total = std::strtoull(q["t"].c_str(), nullptr, 10);
+  if (!known || !safeGameName(name)) { reply("400 Bad Request", "Bad game name\n"); return; }
+  fs::path dir = fs::u8path(dataRoot + "roms/" + slug), out = dir / fs::u8path(name), part = out;
+  part += ".part";
+  std::error_code ec;
+  uint64_t have = fs::exists(part, ec) ? sizeOf(part) : 0;
+  if (have > total) { fs::remove(part, ec); have = 0; }
+  bool complete = fs::exists(out, ec);
+  std::string state = "AI1EMU-PART " + std::to_string(have) + " " + (complete ? "1" : "0") + "\n";
+  if (method == "GET") { reply("200 OK", state); return; }
+  if (complete || length < 0 || from != have || from + uint64_t(length) != total) { reply("409 Conflict", state); return; }
+  fs::create_directories(dir, ec);
+  auto space = fs::space(dir, ec);
+  if (!ec && space.available < uint64_t(length) + (256ull << 20)) { reply("507 Insufficient Storage", "Not enough free space on this PC\n"); return; }
+  std::ofstream file(part, std::ios::binary | (from ? std::ios::app : std::ios::trunc));
+  if (!file) { reply("500 Error", "Could not write the game\n"); return; }
+  uint64_t left = uint64_t(length);
+  size_t first = size_t(std::min<uint64_t>(buffer.size(), left));
+  file.write(buffer.data(), std::streamsize(first)); left -= first; buffer.clear();
+  std::vector<char> chunk(1 << 18);
+  while (left > 0 && file && !stopping && waitSock(s, 30000)) {
+   int n = int(recv(s, chunk.data(), int(std::min<uint64_t>(left, chunk.size())), 0));
+   if (n <= 0) break;
+   file.write(chunk.data(), n); left -= uint64_t(n);
+  }
+  file.close();
+  if (left || !file) { reply("400 Bad Request", "Game not received\n"); return; } // the .part stays for next time
+  if (sizeOf(part) == total) { fs::rename(part, out, ec); if (ec) { reply("500 Error", "Could not write the game\n"); return; } ++gamesIn; }
+  reply("200 OK", "OK\n");
+  return;
+ }
  reply("404 Not Found", "Not found\n");
 }
 
@@ -768,7 +816,7 @@ bool LanSync::poll(std::string& s, bool& done, int& games, int& saves, bool& qui
 
 void LanSync::launch(Job job) {
  cancel();
- stopping = false; finished = false; gotGames = 0; gotSaves = 0; clashes = 0; tooBigGames = 0; gotSongs = 0; gotSettings = false; quietRun = job.quiet;
+ stopping = false; finished = false; gotGames = 0; sentGames = 0; gotSaves = 0; clashes = 0; tooBigGames = 0; gotSongs = 0; gotSettings = false; quietRun = job.quiet;
  thread = std::thread([this, job] { run(job); finished = true; changed = true; });
 }
 
@@ -825,7 +873,8 @@ bool LanSync::find(const std::string& root, bool quiet) {
  }
  uint32_t ip = 0;
  for (int round = 0; round < (quiet ? 2 : 3) && !ip && !stopping; ++round) {
-  for (uint32_t t : targets) { a.sin_addr.s_addr = htonl(t); sendto(u, "AI1EMU?1", 8, 0, (sockaddr*)&a, sizeof a); }
+  std::string ask = "AI1EMU?1 " + ownToken();
+  for (uint32_t t : targets) { a.sin_addr.s_addr = htonl(t); sendto(u, ask.data(), int(ask.size()), 0, (sockaddr*)&a, sizeof a); }
   auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(700);
   while (!ip && !stopping && std::chrono::steady_clock::now() < until) {
    if (!waitSock(u, 100)) continue;
@@ -1067,6 +1116,99 @@ int LanSync::getGames(const Job& job, std::vector<std::string>& added) {
  return got;
 }
 
+// Sends the PC this device's games that it does not have (matched like downloads, by console
+// and file name), tracks first and the game file last. Each file carries on from what the PC
+// already got. Returns the games sent, or -1 when the PC is too old for this or went away.
+int LanSync::sendGames(const Job& job) {
+ uint32_t ip = pcIp; int port = pcPort;
+ std::string pc; { std::lock_guard<std::mutex> l(lock); pc = pcName; }
+ std::set<std::string> theirs;
+ {
+  sock_t s = connectTo(ip, port);
+  std::string rest, line;
+  if (s == badSock || get(s, "/list", rest, stopping) < 0) { if (s != badSock) closeSock(s); return -1; }
+  while (readLine(s, rest, line, stopping)) { auto f = split(line); if (f.size() == 4 && f[0] == "G") theirs.insert(lower(f[2] + "/" + f[3])); }
+  closeSock(s);
+ }
+ std::vector<SharedGame> send;
+ std::set<std::string> seen;
+ for (auto& path : job.have) {
+  if (detectPlatform(path) == Platform::Unknown) continue;
+  std::string key = gameKey(path);
+  if (theirs.count(key) || !seen.insert(key).second) continue;
+  SharedGame g = describeGame(path);
+  if (!g.files.empty()) send.push_back(std::move(g));
+ }
+ int sent = 0, index = 0;
+ bool asked = false;
+ for (auto& g : send) {
+  if (stopping) break;
+  ++index;
+  uint64_t total = 0, done = 0;
+  for (auto& f : g.files) total += f.size;
+  std::vector<SharedFile> order(g.files.begin() + 1, g.files.end());
+  order.push_back(g.files[0]);
+  bool ok = true;
+  for (auto& f : order) {
+   if (!ok || stopping) break;
+   bool fileOk = false;
+   const int tries = 4;
+   for (int attempt = 0; attempt < tries && !fileOk && !stopping; ++attempt) {
+    if (attempt) {
+     say("The Wi-Fi connection to " + pc + " dropped. Carrying on (try " + std::to_string(attempt + 1) + " of " + std::to_string(tries) + ")\xE2\x80\xA6");
+     for (int w = 0; w < 30 && !stopping; ++w) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+     if (stopping) break;
+    }
+    std::string q = "c=" + urlEncode(g.slug) + "&n=" + urlEncode(f.name) + "&t=" + std::to_string(f.size);
+    uint64_t have = 0;
+    {
+     sock_t s = connectTo(ip, port);
+     std::string rest, body;
+     int64_t n = s == badSock ? -1 : get(s, "/part?" + q, rest, stopping);
+     if (n > 0 && n < 200) readBody(s, rest, uint64_t(n), body, stopping, 5000);
+     if (s != badSock) closeSock(s);
+     if (body.rfind("AI1EMU-PART ", 0) != 0) { if (!asked) return -1; continue; } // a PC older than 0.5.29 does not take games
+     asked = true;
+     unsigned long long h = 0; int c = 0;
+     std::sscanf(body.c_str() + 12, "%llu %d", &h, &c);
+     if (c == 1) { fileOk = true; break; }
+     have = h <= f.size ? h : 0;
+    }
+    std::ifstream in(fs::u8path(f.path), std::ios::binary);
+    if (have) in.seekg(std::streamoff(have));
+    sock_t s = in ? connectTo(ip, port) : badSock;
+    if (s == badSock) continue;
+    std::string head = "PUT /game?" + q + " HTTP/1.0\r\n" + deviceHeaders + "User-Agent: AI1Emu\r\nX-From: " + std::to_string(have) + "\r\nContent-Length: " + std::to_string(f.size - have) + "\r\n\r\n";
+    bool good = sendAll(s, head.data(), head.size(), stopping);
+    uint64_t left = f.size - have;
+    std::vector<char> chunk(1 << 18);
+    auto lastSay = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+    while (good && left > 0 && !stopping) {
+     in.read(chunk.data(), std::streamsize(std::min<uint64_t>(left, chunk.size())));
+     std::streamsize n = in.gcount();
+     if (n <= 0 || !sendAll(s, chunk.data(), size_t(n), stopping)) { good = false; break; }
+     left -= uint64_t(n);
+     if (std::chrono::steady_clock::now() - lastSay > std::chrono::milliseconds(500)) {
+      lastSay = std::chrono::steady_clock::now();
+      uint64_t at = done + (f.size - left);
+      say("Sending game " + std::to_string(index) + " of " + std::to_string(send.size()) + " to " + pc + ": " + g.name + " (" + std::to_string(total ? int(at * 100 / total) : 100) + "%)");
+     }
+    }
+    std::string rest, line;
+    bool replied = good && left == 0 && readLine(s, rest, line, stopping, 60000);
+    closeSock(s);
+    if (replied && line.find(" 200") != std::string::npos) fileOk = true;
+    else if (replied && line.find(" 507") != std::string::npos) { say("Not enough free space on " + pc + " for " + g.name + ". Free some space there and it is sent next time."); return sent; }
+   }
+   if (fileOk) done += f.size; else ok = false;
+  }
+  if (stopping) return sent;
+  if (!ok) { say("Lost the connection to " + pc + " while sending " + g.name + ". The next sync carries on where this one stopped."); return sent; }
+  ++sent; ++sentGames;
+ }
+ return sent;
+}
+
 void LanSync::run(const Job& job) {
 #if defined(__SWITCH__)
  // Auto-sleep would turn the Wi-Fi off part way through a long download.
@@ -1104,6 +1246,10 @@ void LanSync::run(const Job& job) {
    if (more > 0) gotSaves += more;
   }
   if (stopping) return;
+  { std::lock_guard<std::mutex> l(lock); if (status.rfind("Not enough", 0) == 0 || status.rfind("Lost", 0) == 0 || status.rfind("Could not save", 0) == 0) return; }
+  say("Checking which games " + pc + " does not have\xE2\x80\xA6");
+  sendGames(job);
+  if (stopping) return;
  }
  std::string what;
  if (gotGames) what = std::to_string(gotGames) + (gotGames == 1 ? " new game" : " new games");
@@ -1116,6 +1262,7 @@ void LanSync::run(const Job& job) {
   : ". " + std::to_string(clashes) + " saves changed here and on " + pc + ": the newer ones were kept, the others are in each game's Restore save page";
  std::string bigNote = tooBigGames == 0 ? std::string() : ". " + std::to_string(int(tooBigGames)) + (tooBigGames == 1 ? " game is" : " games are")
   + " over 4 GB, too big for this SD card (FAT32). Formatting the card as exFAT allows them";
- say((what.empty() ? "Up to date with " + pc + " \xC2\xB7 games and saves" : "Got " + what + " from " + pc) + clashNote + bigNote);
+ std::string sentNote = sentGames == 0 ? std::string() : "Sent " + std::to_string(int(sentGames)) + (sentGames == 1 ? " game to " : " games to ") + pc;
+ say((what.empty() ? (sentNote.empty() ? "Up to date with " + pc + " \xC2\xB7 games and saves" : sentNote) : "Got " + what + " from " + pc + (sentNote.empty() ? "" : ". " + sentNote)) + clashNote + bigNote);
 }
 } // namespace lan

@@ -136,7 +136,7 @@ Normal saves, save-state slots (with pictures), cheats and per-game settings liv
 
 ## Home Wi-Fi sync (in development)
 
-AI1 Emu on your PC can share its games and keep saves the same on your Switch and Android devices over your home Wi-Fi, without accounts or a server. Devices pair with a 6-digit code, and a replaced save is always kept as a backup. Tried once between a Windows PC and an Anbernic RG505; not yet with a Switch. How to set it up and its limits: [Home Wi-Fi sync](docs/WIFI-SYNC.md).
+AI1 Emu on your PC can share its games and keep saves the same on your Switch, Android devices and other PCs over your home Wi-Fi, without accounts or a server. Games go both ways: each device gets the PC's games and sends the PC its own (0.5.29, host-tested only). Devices pair with a 6-digit code, and a replaced save is always kept as a backup. Tried once between a Windows PC and an Anbernic RG505; not yet with a Switch. How to set it up and its limits: [Home Wi-Fi sync](docs/WIFI-SYNC.md).
 
 ## What's coming (in development, 0.5.29)
 
