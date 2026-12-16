@@ -6,10 +6,10 @@ include $(DEVKITPRO)/libnx/switch_rules
 TARGET := AI1Emu
 APP_TITLE := AI1 Emu
 APP_AUTHOR := AI1 Emu
-APP_VERSION := 0.5.17
+APP_VERSION := 0.5.29
 PORTLIBS := $(DEVKITPRO)/portlibs/switch
 OUT := build/switch
-SOURCES := main library_ui ui_kit app_data game_session online_cheats game_database platform_library legacy_migration online_updater network cover_fetch sysclk_profile
+SOURCES := main library_ui ui_sound ui_kit app_data game_session game_shortcut achievements autotune hw_info online_cheats game_database platform_library legacy_migration online_updater network cover_fetch https_get lan_share sysclk_profile
 OBJECTS := $(addprefix $(OUT)/,$(addsuffix .o,$(SOURCES)))
 CXXFLAGS := -D__SWITCH__ -O2 -std=gnu++17 -march=armv8-a -mtune=cortex-a57 -mtp=soft -fPIE -ffunction-sections -MMD -MP -I$(LIBNX)/include -I$(PORTLIBS)/include -I$(PORTLIBS)/include/SDL2 -Ivendor/mgba/src/platform/libretro
 LDFLAGS := -specs=$(LIBNX)/switch.specs -march=armv8-a -mtp=soft -fPIE -Wl,--gc-sections,-z,nopack-relative-relocs -L$(LIBNX)/lib -L$(PORTLIBS)/lib
@@ -29,16 +29,32 @@ $(OUT)/$(TARGET).elf: $(OBJECTS) build/mgba/mgba_libretro.a
 	$(CXX) $(LDFLAGS) $^ -lcurl -lz -lSDL2 -lEGL -lglapi -ldrm_nouveau -lnx -lpthread -lm -o $@
 $(OUT)/$(TARGET).nacp: Makefile | $(OUT)
 	nacptool --create "$(APP_TITLE)" "$(APP_AUTHOR)" "$(APP_VERSION)" $@
-$(TARGET).nro: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).nacp $(wildcard romfs/*)
-	elf2nro $< $@ --nacp=$(OUT)/$(TARGET).nacp --icon=romfs/app-icon.jpg --romfsdir=romfs
+# Game shortcuts (game_shortcut.h): launch_stub.cpp is a tiny NRO carried in AI1 Emu's RomFS.
+# AI1 Emu copies it to the SD card and makes one copy per game, named after the game.
+$(OUT)/launch-stub.elf: $(OUT)/launch_stub.o
+	$(CXX) $(LDFLAGS) $^ -lnx -o $@
+$(OUT)/launch-stub.nacp: Makefile | $(OUT)
+	nacptool --create "AI1 Emu game" "AI1 Emu" "$(APP_VERSION)" $@
+$(OUT)/launch-stub.nro: $(OUT)/launch-stub.elf $(OUT)/launch-stub.nacp romfs/app-icon.jpg
+	elf2nro $< $@ --nacp=$(OUT)/launch-stub.nacp --icon=romfs/app-icon.jpg
+MAIN_ROMFS := $(OUT)/main-romfs
+$(OUT)/main-romfs.stamp: $(wildcard romfs/*) $(OUT)/launch-stub.nro
+	rm -rf $(MAIN_ROMFS)
+	mkdir -p $(MAIN_ROMFS)
+	cp -r romfs/. $(MAIN_ROMFS)/
+	cp $(OUT)/launch-stub.nro $(MAIN_ROMFS)/
+	touch $@
+$(TARGET).nro: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).nacp $(OUT)/main-romfs.stamp
+	elf2nro $< $@ --nacp=$(OUT)/$(TARGET).nacp --icon=romfs/app-icon.jpg --romfsdir=$(MAIN_ROMFS)
 clean:
-	rm -f $(OUT)/*.o $(OUT)/*.d $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).nacp $(TARGET).nro
+	rm -f $(OUT)/*.o $(OUT)/*.d $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).nacp $(TARGET).nro $(OUT)/launch-stub.* $(OUT)/main-romfs.stamp
+	rm -rf $(MAIN_ROMFS)
 -include $(OBJECTS:.o=.d)
 
 # Each emulator is a separate Switch executable; no incompatible core licenses
 # or duplicate Libretro entry points are combined in a single binary.
 # Shared v0.5 in-game menu, linked into every emulator NRO.
-MENU_OBJECTS := $(OUT)/ui_kit.o $(OUT)/app_data.o $(OUT)/game_session.o $(OUT)/online_cheats.o $(OUT)/platform_library.o $(OUT)/network.o
+MENU_OBJECTS := $(OUT)/ui_kit.o $(OUT)/ui_sound.o $(OUT)/app_data.o $(OUT)/game_session.o $(OUT)/game_shortcut.o $(OUT)/achievements.o $(OUT)/autotune.o $(OUT)/hw_info.o $(OUT)/online_cheats.o $(OUT)/platform_library.o $(OUT)/network.o
 CORE_OBJECTS := $(OUT)/core_runner.o $(MENU_OBJECTS)
 # Emulator NROs carry only the menu fonts in their RomFS.
 CORE_ROMFS := $(OUT)/core-romfs

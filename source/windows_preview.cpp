@@ -2,19 +2,25 @@
 // Desktop preview of the real v0.5 interface (library, in-game menu and on-screen
 // messages) using the same SDL2 drawing code as the Switch app. Games are not
 // emulated: a generated picture stands in for the game screen.
+#ifndef __ANDROID__ // Android starts SDL_main from Java (SDLActivity)
 #define SDL_MAIN_HANDLED
+#endif
 #include <SDL.h>
 #include "app_version.h"
+#include "autotune.h"
 #include "game_database.h"
 #include "game_session.h"
 #include "keyboard.h"
+#include "lan_share.h"
 #include "library_ui.h"
+#include "achievements.h"
 #include "platform_library.h"
 #include "runtime_paths.h"
 #include "desktop_input.h"
 #include "desktop_window.h"
 #include "desktop_text_entry.h"
 #include "desktop_folder_picker.h"
+#include "android_glue.h"
 #ifdef AI1EMU_DESKTOP_NETWORK
 #include "cover_fetch.h"
 #endif
@@ -62,7 +68,8 @@ static uint32_t keyboardPad() {
  const std::pair<SDL_Scancode, uint32_t> keys[] = {
   {SDL_SCANCODE_A, pad::A}, {SDL_SCANCODE_RETURN, pad::A}, {SDL_SCANCODE_B, pad::B}, {SDL_SCANCODE_ESCAPE, pad::B}, {SDL_SCANCODE_X, pad::X}, {SDL_SCANCODE_Y, pad::Y},
   {SDL_SCANCODE_Q, pad::L}, {SDL_SCANCODE_E, pad::R}, {SDL_SCANCODE_1, pad::ZL}, {SDL_SCANCODE_2, pad::ZR}, {SDL_SCANCODE_EQUALS, pad::Plus}, {SDL_SCANCODE_MINUS, pad::Minus},
-  {SDL_SCANCODE_UP, pad::Up}, {SDL_SCANCODE_DOWN, pad::Down}, {SDL_SCANCODE_LEFT, pad::Left}, {SDL_SCANCODE_RIGHT, pad::Right}, {SDL_SCANCODE_3, pad::LStick}, {SDL_SCANCODE_4, pad::RStick}};
+  {SDL_SCANCODE_UP, pad::Up}, {SDL_SCANCODE_DOWN, pad::Down}, {SDL_SCANCODE_LEFT, pad::Left}, {SDL_SCANCODE_RIGHT, pad::Right}, {SDL_SCANCODE_3, pad::LStick}, {SDL_SCANCODE_4, pad::RStick},
+  {SDL_SCANCODE_AC_BACK, pad::B}}; // Android Back
  for (auto& key : keys) if (k[key.first]) bits |= key.second;
  return bits;
 }
@@ -70,7 +77,34 @@ static uint32_t keyboardPad() {
 // What the "Playing in ..." screen asks of a separate emulator app while it runs.
 enum ExternalAction { ExternalNone = 0, ExternalShow = 1, ExternalClose = 2 };
 
-#ifdef __linux__
+#if defined(__ANDROID__)
+// Android: each console's runner is a library in the APK (librunner_<core>.so, core_runner.cpp
+// linked with one core) started in GameActivity, a separate process. The library waits for it
+// as it waits for a runner program on PC.
+static std::string runnerFor(Platform platform) {
+ std::string core = platformInfo(platform).core;
+ if (core.empty()) core = "mgba"; // GBA / GB / GBC run in-process on Switch
+ if (core.size() > 4 && core.compare(core.size() - 4, 4, ".nro") == 0) core.resize(core.size() - 4);
+ for (char& c : core) if (c == '-') c = '_';
+ std::string name = "runner_" + core;
+ if (platform == Platform::N3DS) name = "runner_azahar"; // Azahar's Android core (3DS runs in Dekopon on Switch)
+ return android::hasRunner(name) ? name : std::string();
+}
+static std::string bundledApp(const char*, const char*) { return {}; }
+static bool runRunner(const std::string& runner, const std::vector<std::string>& args, int* exitCode = nullptr, const std::function<int()>& tick = {}) {
+ if (!android::startGame(runner, args)) return false;
+ // The library is paused while the game's activity is in front; SDL_PumpEvents waits for it
+ // to come back. The game's process has ended (or is ending) by then.
+ SDL_Delay(300);
+ while (android::gameRunning()) {
+  SDL_PumpEvents();
+  if (tick) tick();
+  SDL_Delay(50);
+ }
+ if (exitCode) *exitCode = 0;
+ return true;
+}
+#elif defined(__linux__)
 // Linux: real emulation. Each console's emulator is a separate runner program in
 // <app>/cores/ (as on Switch, cores with different licenses are never linked
 // together). The library hides its window, runs the runner with the Switch argument
@@ -252,10 +286,23 @@ int main(int argc, char** argv) {
   for (const char* c : {"gba", "gb", "gbc", "nes", "snes", "genesis", "sms", "gg", "segacd", "ps1", "nds", "3ds", "n64", "psp", "gc", "wii", "ps2", "wiiu"}) fs::create_directories(fs::path("data") / "roms" / c, ec);
  }
 #endif
+#ifdef __ANDROID__
+ // Android: games, saves and settings live in AI1Emu/ on the phone's storage (or the app's own
+ // folder without "All files access"); fonts are read from romfs/ in the app's files folder.
+ android::prepareProcess();
+ {
+  std::string data = android::dataRoot();
+  if (!data.empty()) SDL_setenv("AI1EMU_PREVIEW_ROOT", data.c_str(), 1);
+  std::error_code ec;
+  for (const char* c : {"gba", "gb", "gbc", "nes", "snes", "genesis", "sms", "gg", "segacd", "ps1", "nds", "n64", "psp", "3ds", "gc", "wii"}) fs::create_directories(fs::path(data) / "roms" / c, ec);
+ }
+#endif
  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) return 1;
  desktop::openControllers();
  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
-#if defined(__linux__)
+#if defined(__ANDROID__)
+ const char* title = "AI1 Emu";
+#elif defined(__linux__)
  const char* title = "AI1 Emu v" AI1EMU_VERSION " - Linux preview";
 #elif defined(AI1EMU_DESKTOP_GAMES)
  const char* title = "AI1 Emu v" AI1EMU_VERSION " - Windows preview";
@@ -301,6 +348,7 @@ int main(int argc, char** argv) {
  {
   LibraryUI ui(r);
   ui.setGames(games);
+  if (!capture) ui.showNotice();
   ui.battery = 72;
   ui.updateButton = "Check for updates";
   std::unique_ptr<GameSession> session;
@@ -308,11 +356,27 @@ int main(int argc, char** argv) {
   SDL_Texture* gameTexture = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 240, 160);
   auto showFrame = [&](int seed) { frame = fakeFrame(seed); SDL_UpdateTexture(gameTexture, nullptr, frame.data(), 240 * 4); if (session) session->captureFrame(frame.data(), 240, 160, 240 * 4, 1); };
   std::vector<char> fakeState(64 * 1024, 7);
+#if defined(__ANDROID__)
+  lan::LanSync wifiSync; // home Wi-Fi sync of games and saves with the PC (lan_share.h)
+#endif
   auto startGame = [&](const std::string& path, bool resume) {
 #ifdef AI1EMU_DESKTOP_GAMES
    if (!capture) {
     auto platform = detectPlatform(path);
-    if (platform == Platform::N3DS || platform == Platform::GameCube || platform == Platform::Wii || platform == Platform::PS2 || platform == Platform::WiiU) {
+    bool builtIn3ds = false; // Android: 3DS plays inside AI1 Emu when the APK has the Azahar core
+#ifdef __ANDROID__
+    builtIn3ds = platform == Platform::N3DS && !runnerFor(platform).empty();
+#endif
+    if (!builtIn3ds && (platform == Platform::N3DS || platform == Platform::GameCube || platform == Platform::Wii || platform == Platform::PS2 || platform == Platform::WiiU)) {
+#ifdef __ANDROID__
+     // 3DS, GameCube and Wii open in the Azahar or Dolphin app, if installed (its own saves and
+     // settings); PS2 and Wii U have no emulator that AI1 Emu can hand games to on Android.
+     if (platform == Platform::PS2 || platform == Platform::WiiU) { ui.toast(std::string(platformInfo(platform).shortName) + " games can't be played on Android"); return; }
+     std::string problem = android::openInApp(platform == Platform::N3DS ? 0 : 1, path);
+     if (!problem.empty()) ui.toast(problem);
+     else { auto mark = gameSavePrefix(root, path) + ".lastplayed"; std::error_code mec; fs::create_directories(fs::path(mark).parent_path(), mec); std::ofstream(mark) << std::time(nullptr); ui.reloadData(); } // shows under Recent
+     return;
+#endif
      // These open in their own emulator app, with its own window and menus; the library waits
      // and comes back when it closes. Dolphin keeps its saves in the data folder (-u), and
      // closes with the game (-b); PCSX2 does too (-batch) and asks for a PS2 BIOS the first time.
@@ -462,13 +526,27 @@ int main(int argc, char** argv) {
     }
     auto runner = runnerFor(platform);
     if (runner.empty()) { ui.toast("This console's emulator is not in this build yet."); return; }
+#if defined(__ANDROID__)
+    // A newer save of this game on the PC (played on another device) comes first.
+    if (wifiSync.pcFound() && !wifiSync.busy()) { ui.showLaunching(path); wifiSync.beforeGame(root, path); }
+#endif
     SDL_HideWindow(w);
     if (!runRunner(runner, {path, root, std::to_string(int(platform)), resume ? "resume" : "play", ui.coverFor(path)})) ui.toast("Could not start this console's emulator.");
+    else {
+     // AI1 AutoTune: each test is a fresh start of the runner with other settings. The runner
+     // leaves the next mode in autotune/relaunch.txt (a bounded number of restarts).
+     std::string mode;
+     for (int n = 0; n < 24 && autotune::takeRelaunch(root, path, mode); ++n)
+      if (!runRunner(runner, {path, root, std::to_string(int(platform)), mode, ui.coverFor(path)})) break;
+    }
     SDL_ShowWindow(w);
     SDL_RaiseWindow(w);
     SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
     ui.reloadData();
     ui.select(path);
+#if defined(__ANDROID__)
+    wifiSync.afterGame(root, ui.all, path); // this game's save goes to the PC
+#endif
     std::string line;
     { std::ifstream errors(root + "launch-error.txt"); if (errors && std::getline(errors, line) && !line.empty()) ui.toast(line); }
     std::remove((root + "launch-error.txt").c_str());
@@ -521,7 +599,7 @@ int main(int argc, char** argv) {
    fs::path game(playArg);
    if (game.is_relative() && !startDir.empty()) game = startDir / game;
    if (detectPlatform(playArg) != Platform::Unknown && fs::is_regular_file(game, ec)) startGame(game.lexically_normal().string(), false);
-   else ui.toast("Could not open that game file");
+   else ui.toast("That game was moved or deleted. Make its shortcut again.");
   }
 #endif
   // A game folder from drag and drop or Settings > Library > Add a game folder: listed in
@@ -538,6 +616,107 @@ int main(int argc, char** argv) {
   };
   desktop::FolderPicker picker;
   auto pickFolder = [&] { if (!picker.busy()) picker.open(w, "Choose a folder of games or mods"); };
+  // Settings > Updates. Android checks, downloads and opens Android's installer (AppUpdate.java;
+  // how: "check" when the page opens, "press" for the button). The PC previews do not update
+  // themselves yet, so there the button explains how (it can be pressed again).
+#if defined(__ANDROID__)
+  ui.updateButton = "Check for updates";
+  unsigned updatePolled = 0;
+  auto updatePoll = [&] {
+   if (SDL_GetTicks() - updatePolled < 200) return;
+   updatePolled = SDL_GetTicks();
+   android::UpdateState s = android::updateState();
+   static const char* labels[] = {"Check for updates", "Checking...", "Check again", "Download", "Downloading", "Install", "Try again"};
+   int p = s.phase < 0 || s.phase > 6 ? 0 : s.phase;
+   ui.updateButton = p == 4 ? "Downloading " + std::to_string(s.percent) + "%" : labels[p];
+   ui.updateStatus = s.message;
+   ui.updateBusy = p == 1 || p == 4;
+  };
+#else
+  ui.updateButton = "How to update";
+#endif
+  auto updateHelp = [&](const std::string& how) {
+#if defined(__ANDROID__)
+   android::updateAction(how == "check" ? "check" : "press");
+   updatePolled = 0;
+   updatePoll();
+#else
+   (void)how;
+   ui.updateStatus = "This PC preview does not update itself yet. Download the newest version from github.com/BigBubbaLewis/AI1-Emu-Linux/releases and keep your data folder: it holds your games, saves and settings.";
+#endif
+   ui.updateRequested = false;
+  };
+  // Home Wi-Fi game sync (lan_share.h): the PC shares its library when Settings > Library >
+  // Share games on home Wi-Fi is on; Android gets the games it does not have from the PC.
+#if defined(__ANDROID__)
+  // Automatic: a sync starts a few seconds after the library opens; the button runs one now.
+  bool wifiReported = true;
+  unsigned wifiAutoAt = SDL_GetTicks() + 3000;
+  auto wifiGames = [&] {
+   if (wifiSync.busy()) { ui.toast("Already syncing with your PC"); return; }
+   wifiSync.start(root, ui.all, true, false); wifiReported = false;
+  };
+  auto wifiTick = [&] {
+   if (wifiAutoAt && SDL_GetTicks() > wifiAutoAt && !session) { wifiAutoAt = 0; wifiSync.start(root, ui.all, true, true); wifiReported = false; }
+   std::string status; bool done = false, quiet = true; int games = 0, saves = 0;
+   if (wifiSync.poll(status, done, games, saves, quiet) && !status.empty()) ui.wifiStatus = status;
+   if (done && !wifiReported) {
+    wifiReported = true;
+    bool look = wifiSync.takeExtrasChanged(); // songs or settings came from the PC
+    if (wifiSync.pcFound()) awards::note(root, "wifi");
+    if (!quiet || games > 0 || saves > 0 || look) ui.toast(ui.wifiStatus);
+    if (games > 0) ui.setGames(scanLibrary(root));
+    if (look) ui.reloadLook(); else if (saves > 0) ui.reloadData();
+   }
+  };
+#else
+  lan::LanShare wifiShare;
+  size_t wifiShared = 0;
+  auto wifiGames = [&] {
+   if (capture) return;
+   if (!ui.settings.lanShare) { wifiShare.stop(); ui.wifiStatus.clear(); return; }
+   std::string error;
+   wifiShared = ui.all.size();
+   if (wifiShare.start(root, ui.all, error))
+    ui.wifiStatus = "Sharing " + std::to_string(wifiShare.sharedCount()) + " games as \"" + wifiShare.pcName() + "\". Allow AI1 Emu on private networks if your firewall asks";
+   else { ui.wifiStatus = error; ui.toast(error); }
+  };
+  // First run with games: a one-time hint that sharing exists, since it is off by default.
+  Uint64 wifiHintAt = (!ui.settings.lanShare && !ui.settings.wifiHintShown && !capture) ? SDL_GetTicks64() + 2500 : 0;
+  // A device asking to pair (lan_share.h): the player allows it here, comparing the code.
+  bool pairAsked = false, forgetAsked = false;
+  auto wifiTick = [&] {
+   if (wifiShare.running() && ui.all.size() != wifiShared) wifiGames(); // library rescanned
+   ui.pairedDevices = wifiShare.running() ? wifiShare.pairedCount() : 0;
+   if (wifiShare.takeLookChanged() && !session) ui.reloadLook(); // a device sent songs or settings
+   if (forgetAsked && ui.askAnswer) {
+    if (ui.askAnswer == 1) { wifiShare.forgetDevices(); ui.toast("Devices forgotten. Each one has to be allowed again"); }
+    ui.askAnswer = 0; forgetAsked = false;
+    return;
+   }
+   std::string device, code;
+   if (!pairAsked && !forgetAsked && !session && wifiShare.pairRequest(device, code)) {
+    pairAsked = true;
+    ui.askTitle = "Sync with " + device + "?";
+    ui.askYes = "Allow"; ui.askNo = "Don't allow";
+    ui.askText = "It wants your games and saves over home Wi-Fi. Allow it only if it shows the code " + code.substr(0, 3) + " " + code.substr(3) + ". Allowed devices are remembered.";
+    ui.askAnswer = 0;
+   }
+   if (pairAsked && ui.askAnswer) {
+    wifiShare.answerPair(ui.askAnswer == 1);
+    ui.toast(ui.askAnswer == 1 ? "Device allowed. It can sync now." : "Device not allowed");
+    ui.askAnswer = 0; pairAsked = false;
+   } else if (pairAsked && !wifiShare.pairRequest(device, code)) { ui.askTitle.clear(); pairAsked = false; } // the device gave up
+   if (wifiHintAt && SDL_GetTicks64() > wifiHintAt && !session && !ui.all.empty()) {
+    wifiHintAt = 0;
+    if (ui.settings.lanShare) return;
+    ui.toast("Tip: play these games on your phone, handheld or Switch. Settings > Library > Share games on home Wi-Fi", 9000);
+    ui.settings.wifiHintShown = true;
+    saveSettings(root, ui.settings);
+   }
+  };
+  if (ui.settings.lanShare) wifiGames();
+#endif
   while (running) {
    SDL_Event e;
    while (SDL_PollEvent(&e)) {
@@ -547,6 +726,8 @@ int main(int argc, char** argv) {
      auto cmd = ui.handlePointer(e);
      if (cmd.type == LibraryUI::Command::Launch) startGame(cmd.path, cmd.resume);
      if (cmd.type == LibraryUI::Command::AddFolder && !capture) pickFolder();
+     if (cmd.type == LibraryUI::Command::WifiGames && !capture) wifiGames();
+     if (cmd.type == LibraryUI::Command::Update) updateHelp(cmd.path);
      if (cmd.type == LibraryUI::Command::Quit) running = false;
      if (cmd.type == LibraryUI::Command::Search) { std::string q; if (showKeyboard("Search your games", ui.query, q)) ui.setQuery(q); }
     } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.x > 1160 && e.button.y < 120) {
@@ -575,15 +756,34 @@ int main(int argc, char** argv) {
     auto cmd = ui.update(down, held);
     if (cmd.type == LibraryUI::Command::Launch) startGame(cmd.path, cmd.resume);
     if (cmd.type == LibraryUI::Command::AddFolder && !capture) pickFolder();
+    if (cmd.type == LibraryUI::Command::WifiGames && !capture) wifiGames();
+#if !defined(__ANDROID__)
+    if (cmd.type == LibraryUI::Command::ForgetDevices && !pairAsked) {
+     ui.askTitle = "Forget paired devices?";
+     ui.askText = std::to_string(ui.pairedDevices) + (ui.pairedDevices == 1 ? " device is" : " devices are") + " allowed to sync with this PC. Forgotten devices stop syncing until you allow them again. Their games and saves stay on them.";
+     ui.askYes = "Forget"; ui.askNo = "Keep"; ui.askAnswer = 0; forgetAsked = true;
+    }
+#endif
     if (cmd.type == LibraryUI::Command::Quit) running = false;
     if (cmd.type == LibraryUI::Command::Search) { std::string q; if (showKeyboard("Search your games", ui.query, q)) ui.setQuery(q); }
-    if (cmd.type == LibraryUI::Command::Update) ui.updateStatus = "Updates are installed from Settings on your Switch.";
+    if (cmd.type == LibraryUI::Command::Update) updateHelp(cmd.path);
    }
+   if (!capture) wifiTick();
+#if defined(__ANDROID__)
+   if (!session) updatePoll();
+   if (!session && !capture && frameNo % 15 == 0) { // a game shortcut tapped while the library is open
+    std::string play = android::takePendingPlay();
+    std::error_code pec;
+    if (!play.empty()) { if (detectPlatform(play) != Platform::Unknown && fs::is_regular_file(fs::u8path(play), pec)) startGame(play, false); else ui.toast("That game was moved or deleted. Make its shortcut again."); }
+   }
+#endif
    if (!session) { // a folder picked while a game was starting waits until the library is back
     std::string folder;
     auto picked = picker.poll(folder);
     if (picked == desktop::FolderPicker::Result::Picked) addFolder(folder);
-#ifdef _WIN32
+#if defined(__ANDROID__)
+    else if (picked == desktop::FolderPicker::Result::Unavailable) ui.toast("Allow All files access for AI1 Emu in Android settings to add other folders");
+#elif defined(_WIN32)
     else if (picked == desktop::FolderPicker::Result::Unavailable) ui.toast("Could not open the folder picker. You can drag a folder onto this window instead");
 #else
     else if (picked == desktop::FolderPicker::Result::Unavailable) ui.toast("No folder picker found (install zenity). You can drag a folder onto this window instead");
@@ -608,7 +808,7 @@ int main(int argc, char** argv) {
     case 4: if (after(25)) { if (!save("settings-themes")) return 3; ui.section = LibraryUI::SecControls; ui.padHeld = pad::A | pad::L; next(); } break;
     case 5: if (after(25)) { if (!save("settings-controls")) return 3; ui.section = LibraryUI::SecUpdates; ui.sectionFocus = false; next(); } break;
     case 6: if (after(25)) { if (!save("settings-updates")) return 3; ui.section = LibraryUI::SecMap; next(); } break;
-    case 7: if (after(30) && ui.mapState == 2) { if (!save("settings-map")) return 3; ui.section = LibraryUI::SecAbout; next(); } break;
+    case 7: if (after(30) && ui.mapState == 2) { if (!save("settings-map")) return 3; ui.section = LibraryUI::SecAwards; ui.refreshAwards(false); if (!save("settings-achievements")) return 3; ui.section = LibraryUI::SecAbout; next(); } break;
     case 8: if (after(30) && (ui.storageState == 2 || after(400))) { if (!save("settings-about")) return 3; ui.settings.theme = "black"; ui.reloadData(); ui.settings.theme = "black"; ui.paint.setTheme(ui::presetTheme("black")); ui.tab = LibraryUI::TabHome; ui.homeZone = 0; next(); } break;
     case 9: if (after(25)) { if (!save("home-black")) return 3; ui.paint.setTheme(resolveTheme(loadSettings(root))); ui.tab = LibraryUI::TabHome; ui.homeZone = 0; ui.homeIndex = 0; pressUi(pad::A); next(); } break;
     case 10: if (after(20) && session) { showFrame(3); session->saveSlot(1, true); showFrame(4); session->saveSlot(2, true); showFrame(1); session->update(pad::Plus | pad::Minus, pad::Plus | pad::Minus); next(); } break;

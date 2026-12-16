@@ -5,6 +5,7 @@
 #pragma once
 #include "app_data.h"
 #include "ui_kit.h"
+#include "achievements.h"
 #include <SDL.h>
 #include <atomic>
 #include <condition_variable>
@@ -20,9 +21,9 @@
 struct LibraryUI {
  enum TabId { TabHome = 0, TabLibrary = 1, TabSettings = 2 };
  static constexpr int tabCount = 3;
- enum Section { SecLibrary, SecGameplay, SecControls, SecThemes, SecUpdates, SecMap, SecAbout, SectionCount };
+ enum Section { SecLibrary, SecGameplay, SecControls, SecThemes, SecSound, SecDisplay, SecUpdates, SecMap, SecAwards, SecAbout, SectionCount };
  struct Command {
-  enum Type { None, Launch, Quit, Search, Update, AddFolder } type = None;
+  enum Type { None, Launch, Quit, Search, Update, AddFolder, WifiGames, ForgetDevices } type = None;
   std::string path;
   bool resume = false;
  };
@@ -38,13 +39,18 @@ struct LibraryUI {
  Command update(uint32_t down, uint32_t held);
  Command handlePointer(const SDL_Event& e);
  void draw(bool present = true);
- void toast(const std::string& message);
+ void toast(const std::string& message, unsigned ms = 3200);
  void showLaunching(const std::string& game); // "Starting..." card, presented at once
  void stopStorageScan();
  std::string coverFor(const std::string& game);
  std::string selectedGame() const;
  void select(const std::string& game);
  void reloadData(); // history, favourites and settings (after returning from a game)
+ void reloadLook(); // settings and songs that came over home Wi-Fi
+ void switchPlayer(int player); // Settings > Library > Player (platform_library.h)
+ // Achievements (achievements.h) for the active player; announce: a toast for new ones.
+ void refreshAwards(bool announce);
+ std::vector<awards::Status> awardList;
 
  SDL_Renderer* r;
  ui::Painter paint;
@@ -77,6 +83,14 @@ struct LibraryUI {
  std::string updateButton = "Check for updates", updateStatus;
  bool updateBusy = false;
  bool updateRequested = false;
+ std::string wifiStatus; // home Wi-Fi sharing / download progress, shown under its Library row
+ // A yes / no question over the whole screen (A yes, B no), e.g. a device asking to pair.
+ // askAnswer becomes 1 (yes) or 2 (no) when answered; the caller resets it to 0.
+ std::string askTitle, askText, askYes = "Allow", askNo = "Don't allow";
+ int askAnswer = 0;
+ // First run: shows the "no games included" notice until it is acknowledged (not in tests).
+ void showNotice() { noticeOpen = !settings.noticeShown; }
+ int pairedDevices = 0; // PC: devices allowed to sync (X on the Wi-Fi row forgets them)
 
  // Art cache. Covers are decoded on a background thread so the screen never waits
  // for the SD card; state 0 = loading, 1 = ready, 2 = no artwork.
@@ -141,6 +155,16 @@ private:
  SDL_FingerID finger = 0;
  Art wallpaper;
  bool wallpaperTried = false;
+ // Settings > Display > Background: Slideshow (themes/wallpapers/, a new picture every 20 s)
+ std::vector<std::string> slides;
+ bool slidesTried = false, quietDraw = false;
+ size_t slideIndex = 0;
+ Uint64 slideSince = 0;
+ Art slidePrev;
+ std::string backgroundGame() const;
+ int rowValue(int index) const; // Sound and Display rows, for touch
+ float follow(float rate) const; // smoothing for scrolling; 1 (no animation) with Reduce motion
+ void applySound();
 
  void rebuild();
  void applyTheme();
@@ -160,6 +184,14 @@ private:
  void drawTop();
  void drawFooter(const std::vector<std::pair<std::string, std::string>>& hints, const std::vector<uint32_t>& bits);
  void drawHome();
+ // Big picture home (settings.homeStyle 1): the focused game's art fills the screen
+ // behind its title and buttons, over one row of large covers.
+ void drawBackdrop();
+ void drawHomeBig();
+ void moveHomeBig(uint32_t down);
+ std::string heroShown, heroPrev;
+ Uint64 heroSince = 0;
+ std::vector<float> bigGrow, bigPos; // per-card focus animation; card x before scrolling
  void drawLibrary();
  void drawSettings();
  void drawSection(int x, int y, int w, int h);
@@ -167,8 +199,12 @@ private:
  void drawThemes(int x, int y, int w, int h);
  void drawMap(int x, int y, int w, int h);
  void drawAbout(int x, int y, int w, int h);
+ void drawAwards(int x, int y, int w, int h);
  void drawCover(const std::string& game, int x, int y, int w, int h, int radius, SDL_Color under, bool showStar);
  void drawToast();
+ void drawAsk();
+ void drawCard(const std::string& title, const std::string& text, const std::string& yes, const std::string& no, ui::Icon icon);
+ bool noticeOpen = false;
  void segment(int x, int y, int rightEdge, const std::vector<std::string>& labels, int selected, bool focused, const std::function<void(int)>& onTap);
  void toggle(int x, int y, bool on);
  void padButton(int cx, int cy, int radius, const char* label, uint32_t bit, bool accent = false);

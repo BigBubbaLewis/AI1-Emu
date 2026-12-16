@@ -6,6 +6,7 @@
 #include "platform_library.h"
 #include "runtime_paths.h"
 #include "third_party/stb_image.h"
+#include "ui_sound.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -46,11 +47,11 @@ std::string clockNow() {
  return s;
 }
 const char* sectionName(int s) {
- static const char* n[] = {"Library", "Gameplay", "Controls", "Themes", "Updates", "Game map", "About"};
+ static const char* n[] = {"Library", "Gameplay", "Controls", "Themes", "Sound", "Display", "Updates", "Game map", "Achievements", "About"};
  return n[s];
 }
 Icon sectionIcon(int s) {
- static const Icon i[] = {Icon::Grid, Icon::Play, Icon::Pad, Icon::Palette, Icon::Update, Icon::Map, Icon::Info};
+ static const Icon i[] = {Icon::Grid, Icon::Play, Icon::Pad, Icon::Palette, Icon::Volume, Icon::Display, Icon::Update, Icon::Map, Icon::Star, Icon::Info};
  return i[s];
 }
 const char* sortName(int s) { static const char* n[] = {"Recently played", "Title A\xE2\x80\x93Z", "Title Z\xE2\x80\x93" "A", "Most played"}; return n[std::clamp(s, 0, 3)]; }
@@ -64,8 +65,11 @@ LibraryUI::LibraryUI(SDL_Renderer* renderer) : r(renderer), paint(renderer) {
  storageRoot = root;
  settings = loadSettings(root);
  applyTheme();
+ applySound();
  history = loadHistory(root);
  favorites = loadFavorites(root);
+ refreshAwards(false);
+ if (settings.homeStyle) homeZone = 2; // big picture starts on the cover row
  prewarmFonts();
  if (r) artThread = SDL_CreateThread(artWorker, "ai1-covers", this);
 }
@@ -77,6 +81,7 @@ LibraryUI::~LibraryUI() {
  if (artThread) SDL_WaitThread(artThread, nullptr);
  for (auto& a : images) if (a.second.texture) SDL_DestroyTexture(a.second.texture);
  if (wallpaper.texture) SDL_DestroyTexture(wallpaper.texture);
+ if (slidePrev.texture) SDL_DestroyTexture(slidePrev.texture);
 }
 
 // Text atlases are built the first time a size is used, which can take a frame or two
@@ -94,8 +99,88 @@ void LibraryUI::applyTheme() {
  paint.setTheme(resolveTheme(settings));
  paint.family = settings.font;
  paint.corners = settings.corners;
+ paint.textScale = settings.textSize == 2 ? 1.25f : settings.textSize == 1 ? 1.12f : 1.f;
  wallpaperTried = false;
  if (wallpaper.texture) { SDL_DestroyTexture(wallpaper.texture); wallpaper = {}; }
+ if (slidePrev.texture) { SDL_DestroyTexture(slidePrev.texture); slidePrev = {}; }
+ slides.clear(); slidesTried = false;
+}
+
+void LibraryUI::refreshAwards(bool announce) {
+ awards::Facts facts;
+ facts.library = all;
+ for (auto& [game, record] : history) if (record.lastPlayed > 0 || record.seconds > 0) facts.played.push_back({game, record.seconds});
+ facts.favourites = favorites.size();
+ std::vector<std::string> newly;
+ awardList = awards::evaluate(root, facts, &newly);
+ if (!announce || newly.empty()) return;
+ toast(newly.size() == 1 ? "Achievement unlocked: " + newly[0] + "!"
+                         : std::to_string(newly.size()) + " achievements unlocked! See Settings > Achievements", 4500);
+}
+
+void LibraryUI::drawAwards(int x, int y, int w, int h) {
+ auto& p = paint;
+ auto& t = p.theme;
+ int done = 0;
+ for (auto& s : awardList) done += s.unlocked;
+ p.text("Achievements", x, y + 2, 22, t.text, ui::Heavy, 400);
+ std::string summary = playerName(activePlayer(root)) + " \xC2\xB7 " + std::to_string(done) + " of " + std::to_string(awardList.size()) + " unlocked";
+ int sw = p.measure(summary, 15, ui::Bold);
+ p.text(summary, x + w - sw, y + 8, 15, t.muted, ui::Bold);
+ const int cols = 3, gap = 10, top = y + 44;
+ int rowsNeeded = (int(awardList.size()) + cols - 1) / cols;
+ int cw = (w - gap * (cols - 1)) / cols, ch = rowsNeeded ? std::min(92, (y + h - top - gap * (rowsNeeded - 1)) / rowsNeeded) : 0;
+ for (size_t i = 0; i < awardList.size(); ++i) {
+  auto& s = awardList[i];
+  int cx = x + int(i % cols) * (cw + gap), cy = top + int(i / cols) * (ch + gap);
+  p.round(cx, cy, cw, ch, p.radius(12), s.unlocked ? t.surf : t.surf2);
+  p.round(cx + 12, cy + (ch - 40) / 2, 40, 40, p.radius(20), s.unlocked ? t.acc : t.surf);
+  p.icon(s.unlocked ? Icon::Star : Icon::StarOutline, cx + 32, cy + ch / 2, 20, s.unlocked ? t.accText : t.muted);
+  p.text(s.award->name, cx + 62, cy + 10, 16, s.unlocked ? t.text : t.muted, ui::Bold, cw - 72);
+  p.text(s.award->how, cx + 62, cy + 32, 13, t.muted, ui::Medium, cw - 72);
+  if (s.unlocked) {
+   char when[32] = "";
+   std::time_t stamp = std::time_t(s.when);
+   if (std::tm* tm = std::localtime(&stamp)) std::strftime(when, sizeof when, "%d %b %Y", tm);
+   p.text(std::string("Unlocked ") + when, cx + 62, cy + ch - 26, 12, t.acc, ui::Bold, cw - 72);
+  } else if (s.award->goal > 1) {
+   int bw = cw - 72 - 70, by = cy + ch - 20;
+   p.round(cx + 62, by, bw, 8, 4, t.surf);
+   if (s.progress > 0) p.round(cx + 62, by, std::max(8, bw * s.progress / s.award->goal), 8, 4, t.acc);
+   p.text(std::to_string(s.progress) + " / " + std::to_string(s.award->goal), cx + 62 + bw + 8, by - 5, 12, t.muted, ui::Bold, 62);
+  }
+ }
+}
+
+void LibraryUI::switchPlayer(int player) {
+ if (player == activePlayer(root)) return;
+ if (!setActivePlayer(root, player)) { toast("Could not switch players"); return; }
+ history = loadHistory(root);
+ favorites = loadFavorites(root);
+ infoCache.clear();
+ rebuild();
+ toast("Now playing as " + playerName(player) + ". Their saves, play time and favourites are their own");
+ refreshAwards(false);
+}
+
+void LibraryUI::reloadLook() { uisound::rescanMusic(); reloadData(); applySound(); }
+
+void LibraryUI::applySound() {
+ uisound::configure(settings.uiSounds, settings.uiSoundVolume, settings.music, settings.musicVolume, root + "themes/music.wav");
+}
+
+float LibraryUI::follow(float rate) const { return settings.reduceMotion ? 1.f : 1.f - std::exp(-frameDt * rate); }
+
+std::string LibraryUI::backgroundGame() const {
+ if (tab == TabLibrary && !view.empty()) return view[std::min(gridIndex, view.size() - 1)];
+ if (!sorted.empty()) return sorted[std::min(shelfIndex, sorted.size() - 1)];
+ return {};
+}
+
+int LibraryUI::rowValue(int index) const {
+ if (section == SecSound) { const int v[] = {settings.uiSounds, settings.uiSoundVolume, settings.music, settings.musicVolume, settings.musicInGame, settings.musicMix}; return index >= 0 && index < 6 ? v[index] : 0; }
+ if (section == SecDisplay) { const int v[] = {settings.background, settings.backgroundDim, settings.backgroundBlur, settings.textSize, settings.highContrast, settings.reduceMotion}; return index >= 0 && index < 6 ? v[index] : 0; }
+ return 0;
 }
 
 void LibraryUI::persistSettings() { saveSettings(root, settings); }
@@ -107,6 +192,7 @@ void LibraryUI::reloadData() {
  applyTheme();
  infoCache.clear();
  rebuild();
+ refreshAwards(true);
 }
 
 void LibraryUI::setGames(const std::vector<std::string>& games) {
@@ -114,7 +200,7 @@ void LibraryUI::setGames(const std::vector<std::string>& games) {
  coverScan = 0;
  // One-time import of v0.4 ".lastplayed" stamps so Home is not empty after updating.
  std::error_code e;
- if (!fs::exists(root + "history.txt", e)) {
+ if (activePlayer(root) == 0 && !fs::exists(root + "history.txt", e)) { // player 1 only: their folders are the old ones
   for (auto& g : all) {
    std::ifstream in(gameSavePrefix(root, g) + ".lastplayed");
    long long stamp = 0;
@@ -166,6 +252,7 @@ void LibraryUI::rebuild() {
 
 std::string LibraryUI::selectedGame() const {
  if (tab == TabHome) {
+  if (settings.homeStyle) return shelfIndex < sorted.size() ? sorted[shelfIndex] : "";
   if (homeZone == 2 && shelfIndex < sorted.size()) return sorted[shelfIndex];
   if (homeZone == 1 && size_t(homeIndex + 1) < recent.size()) return recent[size_t(homeIndex + 1)];
   if (!recent.empty()) return recent[0];
@@ -202,6 +289,7 @@ void LibraryUI::toggleFavorite(const std::string& game) {
  if (game.empty()) return;
  if (favorites.count(game)) { favorites.erase(game); toast("Removed from favourites"); }
  else { favorites.insert(game); toast("Added to favourites"); }
+ refreshAwards(true);
  saveFavorites(root, favorites);
  if (filter == 1) rebuild();
 }
@@ -210,10 +298,11 @@ void LibraryUI::launch(const std::string& game, bool resume) {
  if (game.empty()) return;
  pending.type = Command::Launch;
  pending.path = game;
+ uisound::suspend(true); // the library draws again when the game is over
  pending.resume = resume && hasAutoSave(game);
 }
 
-void LibraryUI::toast(const std::string& message) { toastText = message; toastUntil = SDL_GetTicks64() + 3200; }
+void LibraryUI::toast(const std::string& message, unsigned ms) { toastText = message; toastUntil = SDL_GetTicks64() + ms; }
 
 // ------------------------------------------------------------------ artwork
 std::string LibraryUI::coverFor(const std::string& p) {
@@ -498,6 +587,20 @@ bool LibraryUI::artIdle() {
 // ------------------------------------------------------------------ input
 LibraryUI::Command LibraryUI::update(uint32_t down, uint32_t held) {
  pending = {};
+ if (settings.uiSounds && down) {
+  if (down & pad::B) uisound::play(uisound::Back);
+  else if (down & pad::A) uisound::play(uisound::Select);
+  else if (down & (pad::Up | pad::Down | pad::Left | pad::Right | pad::L | pad::R | pad::ZL | pad::ZR)) uisound::play(uisound::Move);
+ }
+ if (noticeOpen) { // first run: the notice stays until A or B
+  if (down & (pad::A | pad::B)) { noticeOpen = false; settings.noticeShown = true; persistSettings(); }
+  return pending;
+ }
+ if (!askTitle.empty()) { // a question is open: only its answer counts
+  if (down & pad::A) { askAnswer = 1; askTitle.clear(); }
+  else if (down & pad::B) { askAnswer = 2; askTitle.clear(); }
+  return pending;
+ }
  Uint64 now = SDL_GetTicks64();
  const uint32_t dirs = pad::Up | pad::Down | pad::Left | pad::Right;
  uint32_t heldDirs = held & dirs;
@@ -513,7 +616,7 @@ LibraryUI::Command LibraryUI::update(uint32_t down, uint32_t held) {
  if (down & pad::R) { tab = (tab + 1) % tabCount; return pending; }
  if (down & pad::Plus) { tab = tab == TabSettings ? TabHome : TabSettings; return pending; }
 
- if (tab == TabHome) moveHome(down);
+ if (tab == TabHome) { if (settings.homeStyle) moveHomeBig(down); else moveHome(down); }
  else if (tab == TabLibrary) moveGrid(down);
  else moveSettings(down);
  return pending;
@@ -585,13 +688,17 @@ void LibraryUI::moveGrid(uint32_t down) {
 int LibraryUI::settingRows() const {
  switch (section) {
  case SecLibrary:
-#ifdef RETROVERSE_WINDOWS_PREVIEW
-  return 2; // sort order, and "Add a game folder" (desktop folder picker)
+#if defined(__ANDROID__)
+  return 6; // sort order, home style, player, "Add a game folder", sync music and settings, home Wi-Fi
+#elif defined(RETROVERSE_WINDOWS_PREVIEW)
+  return 5; // sort order, home style, player, "Add a game folder" (system folder picker), home Wi-Fi
 #else
-  return 1;
+  return 5; // sort order, home style, player, sync music and settings, home Wi-Fi ("Get games from your PC")
 #endif
  case SecGameplay: return 9;
  case SecThemes: return 5;
+ case SecSound: return 6;
+ case SecDisplay: return 6;
  case SecUpdates: return 1;
  default: return 0;
  }
@@ -620,6 +727,9 @@ void LibraryUI::moveSettings(uint32_t down) {
  if (down & pad::Left) { if (section == SecUpdates) sectionFocus = false; else adjustSetting(-1); }
  if (down & pad::Right) adjustSetting(1);
  if (down & pad::A) activateSetting();
+#if defined(RETROVERSE_WINDOWS_PREVIEW) && !defined(__ANDROID__)
+ if ((down & pad::X) && section == SecLibrary && settingRow == settingRows() - 1 && pairedDevices > 0) { pending.type = Command::ForgetDevices; return; }
+#endif
  if ((down & pad::X) && section == SecThemes) {
   if (saveCustomTheme(root, settings)) toast("Saved as My theme"); else toast("Could not save the theme to the SD card");
  }
@@ -628,7 +738,17 @@ void LibraryUI::moveSettings(uint32_t down) {
 void LibraryUI::adjustSetting(int d) {
  auto cycle = [d](int v, int n) { return (v + d + n) % n; };
  auto& g = settings.gameplay;
- if (section == SecLibrary) { if (settingRow == 0) { settings.sort = cycle(settings.sort, 4); rebuild(); } }
+ if (section == SecLibrary) {
+  if (settingRow == 0) { settings.sort = cycle(settings.sort, 4); rebuild(); }
+  if (settingRow == 1) { settings.homeStyle = cycle(settings.homeStyle, 2); homeZone = settings.homeStyle ? 2 : 0; homeIndex = 0; }
+  if (settingRow == 2) { switchPlayer(cycle(activePlayer(root), maxPlayers)); return; }
+#if defined(RETROVERSE_WINDOWS_PREVIEW) && !defined(__ANDROID__)
+  // PC: "Share games on home Wi-Fi" switches on and off; the app starts or stops sharing.
+  if (settingRow == settingRows() - 1) { settings.lanShare = !settings.lanShare; pending.type = Command::WifiGames; }
+#else
+  if (settingRow == settingRows() - 2) settings.syncExtras = !settings.syncExtras;
+#endif
+ }
  else if (section == SecGameplay) {
   switch (settingRow) {
   case 0: g.ffSpeed = cycle(g.ffSpeed, 4); break;
@@ -660,19 +780,52 @@ void LibraryUI::adjustSetting(int d) {
    bool want = !settings.wallpaper;
    if (want) { Art test = loadImage(wallpaperPath(root), 16); if (!test.texture) { toast("Add wallpaper.png to /switch/ai1emu/themes/ first"); return; } SDL_DestroyTexture(test.texture); }
    settings.wallpaper = want;
+   settings.background = want ? 1 : 0;
    break;
   }
   case 3: settings.font = cycle(settings.font, ui::FontFamilyCount); break;
   case 4: settings.corners = cycle(settings.corners, 3); break;
   }
   applyTheme();
+ } else if (section == SecSound) {
+  switch (settingRow) {
+  case 0: settings.uiSounds = !settings.uiSounds; break;
+  case 1: settings.uiSoundVolume = cycle(settings.uiSoundVolume, 3); break;
+  case 2: settings.music = !settings.music; break;
+  case 3: settings.musicVolume = cycle(settings.musicVolume, 3); break;
+  case 4: settings.musicInGame = !settings.musicInGame; if (settings.musicInGame) settings.music = true; break;
+  case 5: settings.musicMix = std::max(0, std::min(10, settings.musicMix + (d ? d : 1))); break;
+  }
+  applySound();
+  if (settings.music && !uisound::musicProblem().empty()) { toast("Put .mp3 or .wav files in the themes/music folder first"); settings.music = false; applySound(); }
+  if (settings.uiSounds) uisound::play(uisound::Toggle);
+ } else if (section == SecDisplay) {
+  switch (settingRow) {
+  case 0:
+   settings.background = cycle(settings.background, 4);
+   settings.wallpaper = settings.background != 0;
+   if (settings.background == 1) { Art test = loadImage(wallpaperPath(root), 16); if (test.texture) SDL_DestroyTexture(test.texture); else toast("Add wallpaper.png to the themes folder to see it"); }
+   if (settings.background == 2) { slidesTried = false; slides.clear(); drawBackground(); if (slides.empty()) toast("Put pictures in themes/wallpapers/ for a slideshow"); }
+   break;
+  case 1: settings.backgroundDim = cycle(settings.backgroundDim, 4); break;
+  case 2: settings.backgroundBlur = !settings.backgroundBlur; break;
+  case 3: settings.textSize = cycle(settings.textSize, 3); break;
+  case 4: settings.highContrast = !settings.highContrast; break;
+  case 5: settings.reduceMotion = !settings.reduceMotion; break;
+  }
+  if (settingRow != 1 && settingRow != 5) applyTheme();
  }
  persistSettings();
 }
 
 void LibraryUI::activateSetting() {
  if (section == SecUpdates) { updateRequested = true; pending.type = Command::Update; pending.path = "press"; return; }
- if (section == SecLibrary && settingRow == 1) { pending.type = Command::AddFolder; return; }
+#if defined(RETROVERSE_WINDOWS_PREVIEW)
+ if (section == SecLibrary && settingRow == 3) { pending.type = Command::AddFolder; return; }
+#endif
+#if !defined(RETROVERSE_WINDOWS_PREVIEW) || defined(__ANDROID__)
+ if (section == SecLibrary && settingRow == settingRows() - 1) { pending.type = Command::WifiGames; return; }
+#endif
  adjustSetting(1);
 }
 
@@ -703,7 +856,7 @@ LibraryUI::Command LibraryUI::handlePointer(const SDL_Event& e) {
  Uint64 now = SDL_GetTicks64();
  if (press) {
   pointerDown = true; dragging = false; pressX = x; pressY = y;
-  dragZone = tab == TabLibrary && x < 890 && y > 160 && y < 650 ? 1 : tab == TabHome && y > 470 && y < 650 ? 2 : 0;
+  dragZone = tab == TabLibrary && x < 890 && y > 160 && y < 650 ? 1 : tab == TabHome && (settings.homeStyle ? y > 420 && y < 652 : y > 470 && y < 650) ? 2 : 0;
   dragStart = dragZone == 1 ? gridScroll : shelfScroll;
   // Touching a gliding list stops it, like a phone.
   if (dragZone == 1) gridVelocity = 0;
@@ -753,24 +906,112 @@ void LibraryUI::draw(bool present) {
  frameDt = frameTicks ? std::clamp(float(double(nowTicks - frameTicks) / double(SDL_GetPerformanceFrequency())), 0.f, .05f) : 1.f / 60;
  frameTicks = nowTicks;
  pumpArt();
+ if (!quietDraw) uisound::suspend(false);
  auto& t = paint.theme;
  SDL_SetRenderDrawColor(r, t.bg.r, t.bg.g, t.bg.b, 255);
  SDL_RenderClear(r);
  drawBackground();
+ if (tab == TabHome && settings.homeStyle && !sorted.empty()) drawBackdrop();
  drawTop();
- if (tab == TabHome) drawHome();
+ if (tab == TabHome) { if (settings.homeStyle) drawHomeBig(); else drawHome(); }
  else if (tab == TabLibrary) drawLibrary();
  else drawSettings();
  drawToast();
+ drawAsk();
  if (present) SDL_RenderPresent(r);
 }
 
+void LibraryUI::drawAsk() {
+ if (noticeOpen) {
+  drawCard("Before you play", "AI1 Emu does not come with any games, BIOS files or console keys, and does not help you download them. "
+           "Play games you own, copied from your own cartridges and discs. Downloading games you do not own is against the law in most countries.",
+           "I understand", "", Icon::Info);
+  return;
+ }
+ if (!askTitle.empty()) drawCard(askTitle, askText, askYes, askNo, Icon::Wifi);
+}
+
+void LibraryUI::drawCard(const std::string& title, const std::string& text, const std::string& yes, const std::string& no, Icon icon) {
+ auto& p = paint;
+ auto& t = p.theme;
+ p.fill(0, 0, 1280, 720, {0, 0, 0, 140});
+ int w = 640, h = 290, x = 640 - w / 2, y = 360 - h / 2;
+ p.shadow(x, y, w, h, p.radius(22), 3);
+ p.round(x, y, w, h, p.radius(22), t.surf);
+ p.icon(icon, x + 52, y + 56, 34, t.acc);
+ p.text(title, x + 92, y + 40, 24, t.text, ui::Heavy, w - 120);
+ p.paragraph(text, x + 36, y + 100, 17, t.muted, w - 72, 26, 4, ui::Medium);
+ int bx = x + w - 36;
+ auto button = [&](const std::string& key, const std::string& label, bool main) {
+  std::string text = ui::keyLabel(key) + "  " + label;
+  int bw = p.measure(text, 16, ui::Heavy) + 40;
+  bx -= bw;
+  p.round(bx, y + h - 70, bw, 44, 22, main ? t.acc : t.btn);
+  p.text(text, bx, y + h - 58, 16, main ? t.accText : t.btnText, ui::Heavy, bw, ui::AlignCenter);
+  bx -= 14;
+ };
+ button("A", yes, true);
+ if (!no.empty()) button("B", no, false);
+}
+
 void LibraryUI::drawBackground() {
- if (!settings.wallpaper) return;
- if (!wallpaperTried) { wallpaperTried = true; wallpaper = loadImage(wallpaperPath(root), 1280); }
- if (!wallpaper.texture) return;
- paint.picture(wallpaper.texture, wallpaper.w, wallpaper.h, 0, 0, 1280, 720, 0, paint.theme.bg, false);
- paint.fill(0, 0, 1280, 720, ui::alpha(paint.theme.bg, 150));
+ int mode = settings.background;
+ if (mode == 0) return;
+ auto& p = paint;
+ const bool blur = settings.backgroundBlur;
+ const int size = blur ? 96 : 1280; // a small picture stretched up is a cheap, smooth blur
+ auto show = [&](const Art& a, float amount, bool softenMore) {
+  if (!a.texture || amount <= 0.01f) return;
+  Uint8 level = Uint8(std::clamp(amount, 0.f, 1.f) * 255);
+  SDL_SetTextureAlphaMod(a.texture, level);
+  p.picture(a.texture, a.w, a.h, 0, 0, 1280, 720, 0, p.theme.bg, false);
+  if (softenMore) { // covers are already loaded: soften them with a few offset copies
+   SDL_SetTextureAlphaMod(a.texture, Uint8(level * .3f));
+   for (int d : {-18, 18}) { p.picture(a.texture, a.w, a.h, d, 0, 1280, 720, 0, p.theme.bg, false); p.picture(a.texture, a.w, a.h, 0, d, 1280, 720, 0, p.theme.bg, false); }
+  }
+  SDL_SetTextureAlphaMod(a.texture, 255);
+ };
+ if (mode == 3) { // the selected game's cover
+  std::string g = backgroundGame();
+  if (g.empty()) return;
+  auto& im = art(coverFor(g));
+  if (!im.texture) return;
+  show(im, 1.f, blur);
+ } else if (mode == 2) { // slideshow
+  if (!slidesTried) {
+   slidesTried = true;
+   std::error_code ec;
+   for (fs::directory_iterator it(fs::u8path(root + "themes/wallpapers"), ec), end; !ec && it != end; it.increment(ec)) {
+    std::string ext = it->path().extension().u8string();
+    for (char& c : ext) c = char(std::tolower((unsigned char)c));
+    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg") slides.push_back((it->path().parent_path() / it->path().stem()).u8string());
+   }
+   std::sort(slides.begin(), slides.end());
+   slides.erase(std::unique(slides.begin(), slides.end()), slides.end());
+   slideIndex = 0;
+  }
+  if (slides.empty()) return;
+  Uint64 now = SDL_GetTicks64();
+  if (!wallpaper.texture || now - slideSince > 20000) {
+   if (wallpaper.texture) {
+    if (slidePrev.texture) SDL_DestroyTexture(slidePrev.texture);
+    slidePrev = wallpaper; wallpaper = {};
+    slideIndex = (slideIndex + 1) % slides.size();
+   }
+   wallpaper = loadImage(slides[slideIndex], size);
+   slideSince = now;
+  }
+  float fade = settings.reduceMotion ? 1.f : std::clamp(float(now - slideSince) / 800.f, 0.f, 1.f);
+  if (fade < 1.f) show(slidePrev, 1.f, false);
+  else if (slidePrev.texture) { SDL_DestroyTexture(slidePrev.texture); slidePrev = {}; }
+  show(wallpaper, fade, false);
+ } else {
+  if (!wallpaperTried) { wallpaperTried = true; wallpaper = loadImage(wallpaperPath(root), size); }
+  show(wallpaper, 1.f, false);
+  if (!wallpaper.texture) return;
+ }
+ static const Uint8 shade[4] = {0, 150, 190, 225}; // "Light" is the shade AI1 Emu always used
+ p.fill(0, 0, 1280, 720, ui::alpha(p.theme.bg, shade[settings.backgroundDim < 0 ? 0 : settings.backgroundDim > 3 ? 3 : settings.backgroundDim]));
 }
 
 void LibraryUI::drawTop() {
@@ -835,7 +1076,9 @@ void LibraryUI::drawFooter(const std::vector<std::pair<std::string, std::string>
 // screen never looks frozen. The frame stays up until the game draws or the app hands over.
 void LibraryUI::showLaunching(const std::string& game) {
  pumpArt(20);
+ quietDraw = true;
  draw(false);
+ quietDraw = false;
  auto& p = paint;
  const auto& t = p.theme;
  SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
@@ -919,7 +1162,11 @@ void LibraryUI::drawHome() {
   p.circle(640, 260, 56, t.surf2);
   p.icon(Icon::Grid, 640, 260, 52, t.acc);
   p.text("Your game library starts here", 48, 344, 30, t.text, ui::Heavy, 1184, ui::AlignCenter);
+#ifdef __ANDROID__
+  p.text("Put your own game files in AI1Emu/roms/<console>/ on your phone,", 48, 396, 18, t.muted, ui::Medium, 1184, ui::AlignCenter);
+#else
   p.text("Put your own game files in /switch/ai1emu/roms/<console>/ on the SD card,", 48, 396, 18, t.muted, ui::Medium, 1184, ui::AlignCenter);
+#endif
   p.text("for example roms/gba/ or roms/snes/. Then open AI1 Emu again.", 48, 424, 18, t.muted, ui::Medium, 1184, ui::AlignCenter);
   p.text("Covers are optional. Everything works offline.", 48, 470, 16, t.muted, ui::Medium, 1184, ui::AlignCenter);
   drawFooter({{"+", "Settings"}, {"B", "Close"}}, {pad::Plus, pad::B});
@@ -989,7 +1236,7 @@ void LibraryUI::drawHome() {
  float maxScroll = std::max(0.f, sorted.size() * 166.f - 1184.f);
  target = std::min(target, maxScroll);
  bool shelfHeld = pointerDown && dragZone == 2 && dragging;
- if (shelfFollow) shelfScroll += (target - shelfScroll) * (1.f - std::exp(-frameDt * 16.f));
+ if (shelfFollow) shelfScroll += (target - shelfScroll) * follow(16.f);
  else if (!shelfHeld) {
   shelfScroll += shelfVelocity * frameDt;
   shelfVelocity *= std::exp(-frameDt * 3.5f);
@@ -1013,6 +1260,195 @@ void LibraryUI::drawHome() {
  bool fav = favorites.count(selectedGame()) > 0;
  std::string a = homeZone == 0 ? (homeIndex == 0 && autoSave ? "Resume" : homeIndex == 1 ? "Start over" : "Play") : homeZone == 1 ? "Resume" : "Play";
  drawFooter({{"A", a}, {"Y", fav ? "Unfavourite" : "Favourite"}, {"X", "Search"}, {"+", "Settings"}}, {pad::A, pad::Y, pad::X, pad::Plus});
+}
+
+// ------------------------------------------------------------------ Home: big picture
+// Console-style home. The focused cover fills the screen behind everything (cross-fading
+// when the focus moves), the game's title and buttons sit on top, and one row of large
+// covers runs along the bottom. Every colour comes from the theme, so light themes work.
+void LibraryUI::drawBackdrop() {
+ auto& p = paint;
+ const auto& t = p.theme;
+ shelfIndex = std::min(shelfIndex, sorted.size() - 1);
+ const std::string hero = sorted[shelfIndex];
+ Uint64 now = SDL_GetTicks64();
+ if (hero != heroShown) { heroPrev = heroShown; heroShown = hero; heroSince = now; }
+ float fade = settings.reduceMotion ? 1.f : std::clamp(float(now - heroSince) / 300.f, 0.f, 1.f);
+ SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+ // A wash of the console's colour shows for games without a cover.
+ p.fill(0, 0, 1280, 720, ui::alpha(ui::consoleColor(int(detectPlatform(hero))), t.dark ? 70 : 45));
+ auto layer = [&](const std::string& g, float amount) {
+  if (g.empty() || amount <= 0.01f) return;
+  auto& im = art(coverFor(g));
+  if (!im.texture) return;
+  SDL_SetTextureAlphaMod(im.texture, Uint8(std::clamp(amount, 0.f, 1.f) * 255));
+  p.picture(im.texture, im.w, im.h, 0, 0, 1280, 720, 0, t.bg, false);
+  SDL_SetTextureAlphaMod(im.texture, 255);
+ };
+ layer(heroPrev, 1.f - fade);
+ layer(hero, fade);
+ // Keep text readable: darken (or lighten) everything, most of all under the cover row.
+ p.fill(0, 0, 1280, 720, ui::alpha(t.bg, t.dark ? 175 : 195));
+ {
+  // Left-to-right shade behind the title and buttons.
+  SDL_Color solid = ui::alpha(t.bg, 150), clear = ui::alpha(t.bg, 0);
+  SDL_Vertex v[4] = {{{0, 0}, solid, {0, 0}}, {{900, 0}, clear, {0, 0}}, {{900, 720}, clear, {0, 0}}, {{0, 720}, solid, {0, 0}}};
+  int idx[6] = {0, 1, 2, 0, 2, 3};
+  SDL_RenderGeometry(r, nullptr, v, 4, idx, 6);
+ }
+ p.gradient(0, 0, 1280, 110, ui::alpha(t.bg, 210), ui::alpha(t.bg, 0));
+ p.gradient(0, 330, 1280, 330, ui::alpha(t.bg, 0), ui::alpha(t.bg, 245));
+ p.fill(0, 660, 1280, 60, ui::alpha(t.bg, 245));
+}
+
+void LibraryUI::drawHomeBig() {
+ auto& p = paint;
+ const auto& t = p.theme;
+ if (sorted.empty()) { drawHome(); return; }
+ if (homeZone == 1) homeZone = 2;
+ shelfIndex = std::min(shelfIndex, sorted.size() - 1);
+ const std::string hero = sorted[shelfIndex];
+ const bool autoSave = hasAutoSave(hero), fav = favorites.count(hero) > 0;
+ const int buttons = autoSave ? 3 : 2; // Resume/Play, Start over, Favourite
+ if (homeZone == 0) homeIndex = std::clamp(homeIndex, 0, buttons - 1);
+ const PlayRecord record = history.count(hero) ? history[hero] : PlayRecord{};
+ const Platform pl = detectPlatform(hero);
+
+ // Large cover on the right
+ const int cs = 270, cx = 1232 - cs, cy = 102;
+ p.shadow(cx, cy, cs, cs, p.radius(16), 3);
+ drawCover(hero, cx, cy, cs, cs, p.radius(16), t.bg, false);
+ onHit(cx, cy, cs, cs, [this, hero] { launch(hero, true); });
+
+ // Console chip, title, play time
+ const int tx = 48, tw = cx - 48 - 40;
+ std::string console = platformInfo(pl).name;
+ int chipW = p.measure(console, 15, ui::Bold) + 42;
+ p.round(tx, 112, chipW, 32, 16, ui::alpha(t.surf, 225));
+ p.circle(tx + 19, 128, 6, ui::consoleColor(int(pl)));
+ p.text(console, tx + 32, 119, 15, t.text, ui::Bold);
+ if (fav) {
+  p.circle(tx + chipW + 22, 128, 16, ui::alpha(t.surf, 225));
+  p.icon(Icon::Star, tx + chipW + 22, 128, 20, ui::rgba(0xF2A900));
+ }
+ int lines = p.paragraph(ui::prettyTitle(gameTitle(hero)), tx, 160, 46, t.text, tw, 54, 2, ui::Heavy);
+ int my = 160 + lines * 54 + 6;
+ std::string meta = record.lastPlayed > 0 ? "Last played " + lower(formatWhen(record.lastPlayed, std::time(nullptr))) : "Not played yet";
+ if (record.seconds > 0) meta += " \xC2\xB7 " + formatPlaytime(record.seconds);
+ {
+  auto from = gamePatchedFrom(hero);
+  if (!from.empty()) meta += " \xC2\xB7 ROM hack of " + shortTitle(from);
+ }
+ p.text(meta, tx, my, 17, ui::mix(t.text, t.muted, .45f), ui::Medium, tw);
+
+ // Buttons
+ int bx = tx;
+ const int by = 314, bh = 58;
+ auto button = [&](int index, const std::string& label, Icon icon, bool primary) {
+  int w = label.empty() ? bh : p.measure(label, 19, ui::Heavy) + 94;
+  bool focus = homeZone == 0 && homeIndex == index;
+  if (focus) p.cursor(bx, by, w, bh, bh / 2, t.bg);
+  else p.shadow(bx, by, w, bh, bh / 2, 1);
+  p.round(bx, by, w, bh, bh / 2, primary ? t.acc : t.surf);
+  SDL_Color ink = primary ? t.accText : t.text;
+  if (label.empty()) p.icon(icon, bx + bh / 2, by + bh / 2, 24, icon == Icon::Star ? ui::rgba(0xF2A900) : ink);
+  else { p.icon(icon, bx + 38, by + bh / 2, 22, ink); p.text(label, bx + 60, by + 18, 19, ink, ui::Heavy); }
+  onHit(bx, by, w, bh, [this, index, hero, buttons] {
+   homeZone = 0; homeIndex = index;
+   if (index == buttons - 1) toggleFavorite(hero); else launch(hero, index == 0);
+  });
+  bx += w + 14;
+ };
+ button(0, autoSave ? "Resume" : "Play", Icon::Play, true);
+ if (autoSave) button(1, "Start over", Icon::Restart, false);
+ button(buttons - 1, "", fav ? Icon::Star : Icon::StarOutline, false);
+
+ // Cover row: the focused cover grows, the others stay a little smaller.
+ const char* heading = settings.sort == 0 && !recent.empty() ? "Jump back in" : "All games";
+ p.text(heading, 48, 402, 21, t.text, ui::Heavy);
+ int hw = p.measure(heading, 21, ui::Heavy);
+ p.text(std::to_string(all.size()) + (all.size() == 1 ? " game" : " games") + " \xC2\xB7 " + lower(sortName(settings.sort)), 48 + hw + 14, 406, 16, t.muted, ui::Medium);
+ const int small = 166, large = 206, gap = 22, bottom = 642;
+ bigGrow.resize(sorted.size(), 0.f);
+ bigPos.resize(sorted.size());
+ float ease = follow(14.f);
+ float pos = 0;
+ for (size_t i = 0; i < sorted.size(); ++i) {
+  float want = i == shelfIndex ? (homeZone == 2 ? 1.f : .55f) : 0.f;
+  bigGrow[i] += (want - bigGrow[i]) * ease;
+  bigPos[i] = pos;
+  pos += small + (large - small) * bigGrow[i] + gap;
+ }
+ float total = pos - gap;
+ float target = std::max(0.f, bigPos[shelfIndex] - (small + gap));
+ float maxScroll = std::max(0.f, total - 1184.f);
+ target = std::min(target, maxScroll);
+ bool held = pointerDown && dragZone == 2 && dragging;
+ if (shelfFollow) shelfScroll += (target - shelfScroll) * follow(14.f);
+ else if (!held) {
+  shelfScroll += shelfVelocity * frameDt;
+  shelfVelocity *= std::exp(-frameDt * 3.5f);
+  if (std::fabs(shelfVelocity) < 8) shelfVelocity = 0;
+ }
+ if (shelfScroll < 0 || shelfScroll > maxScroll) shelfVelocity = 0;
+ shelfScroll = std::clamp(shelfScroll, 0.f, maxScroll);
+ SDL_Rect clip{0, 426, 1280, 228};
+ SDL_RenderSetClipRect(r, &clip);
+ for (size_t i = 0; i < sorted.size(); ++i) {
+  int size = int(small + (large - small) * bigGrow[i] + .5f);
+  int x = 48 + int(bigPos[i] - shelfScroll), y = bottom - size;
+  if (x + size < -20 || x > 1300) continue;
+  bool focus = homeZone == 2 && shelfIndex == i;
+  if (focus) p.cursor(x, y, size, size, p.radius(12), t.bg);
+  else p.shadow(x, y, size, size, p.radius(12), 2);
+  drawCover(sorted[i], x, y, size, size, p.radius(12), t.bg, true);
+  size_t index = i;
+  onHit(x, y, size, size, [this, index] {
+   if (homeZone == 2 && shelfIndex == index) launch(sorted[index], true);
+   else { homeZone = 2; shelfIndex = index; shelfFollow = true; }
+  });
+ }
+ SDL_RenderSetClipRect(r, nullptr);
+
+ std::string a = homeZone == 0 ? (homeIndex == buttons - 1 ? (fav ? "Unfavourite" : "Favourite") : homeIndex == 0 ? (autoSave ? "Resume" : "Play") : "Start over")
+                               : (autoSave ? "Resume" : "Play");
+ drawFooter({{"A", a}, {"Y", fav ? "Unfavourite" : "Favourite"}, {"X", "Search"}, {"+", "Settings"}}, {pad::A, pad::Y, pad::X, pad::Plus});
+}
+
+void LibraryUI::moveHomeBig(uint32_t down) {
+ if (down & pad::B) {
+  if (quitArmed) { pending.type = Command::Quit; return; }
+  quitArmed = true;
+  toast("Press " + ui::keyLabel("B") + " again to close AI1 Emu");
+  return;
+ }
+ if (down & pad::X) { tab = TabLibrary; pending.type = Command::Search; return; }
+ if (sorted.empty()) return;
+ shelfIndex = std::min(shelfIndex, sorted.size() - 1);
+ const std::string hero = sorted[shelfIndex];
+ if (down & pad::Y) { toggleFavorite(hero); return; }
+ const int buttons = hasAutoSave(hero) ? 3 : 2;
+ if (homeZone == 0) {
+  if (down & pad::Left) homeIndex = std::max(0, homeIndex - 1);
+  if (down & pad::Right) homeIndex = std::min(buttons - 1, homeIndex + 1);
+  if (down & pad::Down) homeZone = 2;
+  if (down & pad::A) { if (homeIndex == buttons - 1) toggleFavorite(hero); else launch(hero, homeIndex == 0); }
+  return;
+ }
+ homeZone = 2;
+ if ((down & (pad::Left | pad::Right)) && !shelfFollow) {
+  // After a swipe, carry on from the first cover on screen instead of jumping back.
+  if (bigPos.size() == sorted.size()) {
+   size_t first = 0;
+   while (first + 1 < bigPos.size() && bigPos[first] < shelfScroll) ++first;
+   if (bigPos[shelfIndex] < shelfScroll || bigPos[shelfIndex] > shelfScroll + 1000) shelfIndex = first;
+  }
+  shelfFollow = true;
+ }
+ if ((down & pad::Left) && shelfIndex > 0) --shelfIndex;
+ if ((down & pad::Right) && shelfIndex + 1 < sorted.size()) ++shelfIndex;
+ if (down & pad::Up) { homeZone = 0; homeIndex = 0; }
+ if (down & pad::A) launch(hero, true);
 }
 
 // ------------------------------------------------------------------ Library
@@ -1081,7 +1517,11 @@ void LibraryUI::drawLibrary() {
    p.circle(gx + 414, 250, 44, ui::consoleColor(int(pl)));
    p.text(info.shortName, gx + 370, 239, 18, {255, 255, 255, 255}, ui::Heavy, 88, ui::AlignCenter);
    p.text(std::string("No ") + info.shortName + " games yet", gx, 312, 22, t.text, ui::Heavy, 828, ui::AlignCenter);
+#ifdef __ANDROID__
+   p.text(std::string("Copy your game files to AI1Emu/roms/") + info.slug + "/ on your phone,", gx, 350, 16, t.muted, ui::Medium, 828, ui::AlignCenter);
+#else
    p.text(std::string("Copy your game files to /switch/ai1emu/roms/") + info.slug + "/ on the SD card,", gx, 350, 16, t.muted, ui::Medium, 828, ui::AlignCenter);
+#endif
    p.text("then open AI1 Emu again.", gx, 374, 16, t.muted, ui::Medium, 828, ui::AlignCenter);
    std::string formats = pl == Platform::PS1 ? "PS1: .cue with its .bin tracks, .chd in roms/ps1/, or .pbp. Optional BIOS (scph5501.bin) in system/ps1/."
                        : pl == Platform::SegaCD ? "Sega CD: .cue with its .bin tracks, .iso, or .chd in roms/segacd/. Needs your own BIOS in system/segacd/ (bios_CD_U.bin, bios_CD_E.bin or bios_CD_J.bin)."
@@ -1103,7 +1543,7 @@ void LibraryUI::drawLibrary() {
   float maxScroll = std::max(0.f, float(((int(view.size()) + cols - 1) / cols) * rowH - 470));
   target = std::min(target, maxScroll);
   bool gridHeld = pointerDown && dragZone == 1 && dragging;
-  if (gridFollow) gridScroll += (target - gridScroll) * (1.f - std::exp(-frameDt * 16.f));
+  if (gridFollow) gridScroll += (target - gridScroll) * follow(16.f);
   else if (!gridHeld) {
    gridScroll += gridVelocity * frameDt;
    gridVelocity *= std::exp(-frameDt * 3.5f);
@@ -1197,7 +1637,10 @@ void LibraryUI::drawSettings() {
  if (!sectionFocus) { hints = {{"A", "Open"}, {"B", "Back"}}; bits = {pad::A, pad::B}; }
  else if (section == SecControls) { hints = {{"B", "Back"}}; bits = {pad::B}; }
  else if (section == SecUpdates) { hints = {{"A", updateButton}, {"B", "Back"}}; bits = {pad::A, pad::B}; }
- else if (section == SecLibrary && settingRow == 1) { hints = {{"A", "Choose folder"}, {"B", "Back"}}; bits = {pad::A, pad::B}; }
+ else if (section == SecLibrary && settingRow == 3) { hints = {{"A", "Choose folder"}, {"B", "Back"}}; bits = {pad::A, pad::B}; }
+#if defined(RETROVERSE_WINDOWS_PREVIEW) && !defined(__ANDROID__)
+ else if (section == SecLibrary && settingRow == settingRows() - 1 && pairedDevices > 0) { hints = {{"A", "Change"}, {"X", "Forget devices"}, {"B", "Back"}}; bits = {pad::A, pad::X, pad::B}; }
+#endif
  else if (section == SecThemes) { hints = {{"A", "Change"}, {"X", "Save my theme"}, {"B", "Back"}}; bits = {pad::A, pad::X, pad::B}; }
  else { hints = {{"A", "Change"}, {"B", "Back"}}; bits = {pad::A, pad::B}; }
  drawFooter(hints, bits);
@@ -1210,6 +1653,7 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
  if (section == SecThemes) { drawThemes(x, y, w, h); return; }
  if (section == SecMap) { drawMap(x, y, w, h); return; }
  if (section == SecAbout) { drawAbout(x, y, w, h); return; }
+ if (section == SecAwards) { drawAwards(x, y, w, h); return; }
  struct RowDef { std::string label, sub; int kind; std::vector<std::string> options; int value; };
  std::vector<RowDef> rows;
  std::string heading = sectionName(section), sub;
@@ -1217,8 +1661,18 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
  if (section == SecLibrary) {
   sub = "How your games are listed.";
   rows.push_back({"Sort order", "Used on Home and in the Library", 0, {"Recent", "A\xE2\x80\x93Z", "Z\xE2\x80\x93" "A", "Most played"}, settings.sort});
-#ifdef RETROVERSE_WINDOWS_PREVIEW
+  rows.push_back({"Home style", "Big picture shows large covers with the game's art behind them", 0, {"Classic", "Big picture"}, settings.homeStyle});
+  rows.push_back({"Player", "Each player has their own saves, play time, favourites and achievements", 0, {"1", "2", "3", "4"}, activePlayer(root)});
+#if defined(__ANDROID__)
+  rows.push_back({"Add a game folder", "Pick a folder of games, for example on your SD card. Subfolders are found too", 2, {}, 0});
+#elif defined(RETROVERSE_WINDOWS_PREVIEW)
   rows.push_back({"Add a game folder", "Pick a folder of games or mods. Games in its subfolders are found too", 2, {}, 0});
+#endif
+#if defined(RETROVERSE_WINDOWS_PREVIEW) && !defined(__ANDROID__)
+  rows.push_back({"Share games on home Wi-Fi", wifiStatus.empty() ? std::string("Your phone and Switch get the games and saves on this PC over home Wi-Fi") : wifiStatus, 1, {}, settings.lanShare});
+#else
+  rows.push_back({"Sync music and settings", "Songs in themes/music, your theme, sounds and text size follow you between your PC and devices", 1, {}, settings.syncExtras});
+  rows.push_back({"Sync with your PC", wifiStatus.empty() ? std::string("Games and saves sync by themselves on your home Wi-Fi") : wifiStatus, 2, {"Sync now"}, 0});
 #endif
  } else if (section == SecGameplay) {
   sub = "Defaults for every game. Change one game from its in-game menu.";
@@ -1231,6 +1685,25 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
   rows.push_back({"Volume", "Game sound level", 0, {"Mute", "50%", "75%", "100%"}, g.volume});
   rows.push_back({"Performance boost", "Faster CPU (3DS uses sys-clk). More battery, runs warmer.", 1, {}, g.boost});
   rows.push_back({"DS 3D rendering", "Two cores is faster in 3D games", 0, {"Two cores", "One core"}, g.dsThreaded ? 0 : 1});
+ } else if (section == SecSound) {
+  sub = "Sounds in the library and menus. Game sound is in Gameplay.";
+  std::string why = uisound::musicProblem();
+  rows.push_back({"Menu sounds", "Soft clicks when you move and choose", 1, {}, settings.uiSounds});
+  rows.push_back({"Menu sound volume", "How loud the clicks are", 0, {"Low", "Medium", "High"}, settings.uiSoundVolume});
+  rows.push_back({"Background music", why.empty() ? std::string("Your own music, quietly, in the library: put .mp3 or .wav files in the themes/music folder") : why, 1, {}, settings.music});
+  rows.push_back({"Music volume", "How loud your music is", 0, {"Low", "Medium", "High"}, settings.musicVolume});
+  rows.push_back({"Music in games", "Keep your music playing while you play, mixed with the game's sound. Also in the game menu (Speed)", 1, {}, settings.musicInGame});
+  std::vector<std::string> mix;
+  for (int i = 0; i <= 10; ++i) mix.push_back(musicMixLabel(i));
+  rows.push_back({"Game / music balance", "How much game and how much music you hear in games", 0, mix, settings.musicMix});
+ } else if (section == SecDisplay) {
+  sub = "Background, text size and motion.";
+  rows.push_back({"Background", "My picture: themes/wallpaper.png \xC2\xB7 Slideshow: themes/wallpapers/", 0, {"Theme", "My picture", "Slideshow", "Game art"}, settings.background});
+  rows.push_back({"Dim the picture", "Keeps text easy to read", 0, {"None", "Light", "Medium", "Strong"}, settings.backgroundDim});
+  rows.push_back({"Blur the picture", "Softens it behind the menus", 1, {}, settings.backgroundBlur});
+  rows.push_back({"Text size", "Bigger text in the menus", 0, {"Normal", "Large", "Larger"}, settings.textSize});
+  rows.push_back({"High contrast", "Stronger text and outlines", 1, {}, settings.highContrast});
+  rows.push_back({"Reduce motion", "No sliding or fading", 1, {}, settings.reduceMotion});
  } else if (section == SecUpdates) {
   sub = "Updates download only when you ask. Games always play offline.";
  }
@@ -1251,14 +1724,15 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
   else p.shadow(x, ry, w, rh, rr, 1);
   p.round(x, ry, w, rh, rr, t.surf);
   p.text(d.label, x + 20, ry + (compact ? 8 : 12), 17, t.text, ui::Bold, w - 380);
-  p.text(d.sub, x + 20, ry + (compact ? 31 : 37), 14, t.muted, ui::Medium, d.kind == 0 ? w - 420 : w - 120);
+  p.text(d.sub, x + 20, ry + (compact ? 31 : 37), 14, t.muted, ui::Medium, d.kind == 0 ? w - 420 : d.kind == 2 ? w - 250 : w - 120);
   int index = int(i);
   if (d.kind == 0) segment(x, ry + (rh - 40) / 2, x + w - 12, d.options, d.value, sel, [this, index](int option) {
    sectionFocus = true; settingRow = index;
    for (int guard = 0; guard < 8; ++guard) {
     int current = 0;
     auto& gg = settings.gameplay;
-    if (section == SecLibrary) current = settings.sort;
+    if (section == SecLibrary) current = index == 0 ? settings.sort : index == 1 ? settings.homeStyle : activePlayer(root);
+    else if (section == SecSound || section == SecDisplay) current = rowValue(index);
     else switch (index) { case 0: current = gg.ffSpeed; break; case 1: current = gg.ffToggle; break; case 3: current = gg.screen; break; case 4: current = gg.look; break; case 6: current = gg.volume; break; case 8: current = gg.dsThreaded ? 0 : 1; break; default: break; }
     if (current == option) break;
     adjustSetting(1);
@@ -1267,25 +1741,43 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
   else if (d.kind == 2) {
    int bw = 190, bh = 40, bx = x + w - 12 - bw, by = ry + (rh - bh) / 2;
    p.round(bx, by, bw, bh, p.radius(10), t.acc);
-   p.icon(Icon::Folder, bx + 26, by + bh / 2, 18, t.accText);
-   p.text("Choose folder", bx + 44, by + 10, 15, t.accText, ui::Bold, bw - 52);
+   bool wifi = !d.options.empty();
+   p.icon(wifi ? Icon::Wifi : Icon::Folder, bx + 26, by + bh / 2, 18, t.accText);
+   p.text(wifi ? d.options[0] : std::string("Choose folder"), bx + 44, by + 10, 15, t.accText, ui::Bold, bw - 52);
    onHit(x, ry, w, rh, [this, index] { sectionFocus = true; settingRow = index; activateSetting(); });
   }
   else { toggle(x + w - 76, ry + (rh - 32) / 2, d.value != 0); onHit(x, ry, w, rh, [this, index] { sectionFocus = true; settingRow = index; adjustSetting(1); }); }
   ry += rh + gap;
  }
  if (section == SecLibrary) {
-  int iy = ry + 10;
-  p.shadow(x, iy, w, 170, p.radius(12), 1);
-  p.round(x, iy, w, 170, p.radius(12), t.surf);
+  int iy = ry + 10, ch = std::min(170, y + h + 30 - iy); // shorter below the Wi-Fi row
+  int lines = std::max(2, (ch - 84) / 22);
+  p.shadow(x, iy, w, ch, p.radius(12), 1);
+  p.round(x, iy, w, ch, p.radius(12), t.surf);
+  // With the Wi-Fi row highlighted, the card explains home Wi-Fi sync and its limits.
+  if (sectionFocus && settingRow == settingRows() - 1) {
+   p.icon(Icon::Wifi, x + 36, iy + 38, 26, t.acc);
+   p.text("How home Wi-Fi sync works", x + 64, iy + 26, 17, t.text, ui::Bold, w - 90);
+#if defined(RETROVERSE_WINDOWS_PREVIEW) && !defined(__ANDROID__)
+   const char* how = "Your phone and Switch find this PC and copy its games and saves by themselves, once you allow each one here (it shows a code to compare). Keep AI1 Emu open, on the same home Wi-Fi; nothing goes over the internet. The newer save wins and the one it replaces is kept in saves/wifi-backups. Not synced: save states, and saves made in other emulator apps.";
+#elif defined(__ANDROID__)
+   const char* how = "On your PC: turn on Share games on home Wi-Fi in AI1 Emu and keep it open. The first time, choose Sync now here and allow this device on the PC (the codes match). Then games and saves sync by themselves on the same home Wi-Fi, when AI1 Emu opens and after each game. The newer save wins; the one it replaces is kept in saves/wifi-backups. Not synced: save states, Azahar and Dolphin saves.";
+#else
+   const char* how = "On your PC: turn on Share games on home Wi-Fi in AI1 Emu and keep it open. The first time, choose Sync now here and allow this Switch on the PC (the codes match). Then games and saves sync by themselves on the same home Wi-Fi, when AI1 Emu opens and after each game. The newer save wins; the one it replaces is kept in saves/wifi-backups. Not synced: save states and Dekopon (3DS) saves.";
+#endif
+   p.paragraph(how, x + 64, iy + 54, 14, t.muted, w - 100, 20, std::max(2, (ch - 62) / 20));
+  } else {
   p.icon(Icon::Folder, x + 36, iy + 38, 26, t.acc);
   p.text("Adding games", x + 64, iy + 26, 17, t.text, ui::Bold, w - 90);
-#ifdef RETROVERSE_WINDOWS_PREVIEW
-  p.paragraph("Put your own game files in the roms/<console>/ folders of your AI1 Emu data folder, for example roms/gba/, or choose any folder of games or mods above. Dragging a folder onto this window adds it too. Box art downloads when you are online.", x + 64, iy + 54, 15, t.muted, w - 100, 22, 5);
+#if defined(__ANDROID__)
+  p.paragraph("Put your own game files in the AI1Emu/roms/<console>/ folders on your phone, for example AI1Emu/roms/gba/, or choose any folder above, such as one on your SD card. Box art downloads when you are online.", x + 64, iy + 54, 15, t.muted, w - 100, 22, lines);
+#elif defined(RETROVERSE_WINDOWS_PREVIEW)
+  p.paragraph("Put your own game files in the roms/<console>/ folders of your AI1 Emu data folder, for example roms/gba/, or choose any folder of games or mods above. Dragging a folder onto this window adds it too. Box art downloads when you are online.", x + 64, iy + 54, 15, t.muted, w - 100, 22, lines);
 #else
-  p.paragraph("Copy your own game files into /switch/ai1emu/roms/<console>/ on the SD card, for example roms/gba/. Covers go in covers/<console>/ with the same name as the game file, or use the AI1 Emu artwork tool on a PC.", x + 64, iy + 54, 15, t.muted, w - 100, 22, 5);
+  p.paragraph("Copy your own game files into /switch/ai1emu/roms/<console>/ on the SD card, for example roms/gba/. Covers go in covers/<console>/ with the same name as the game file, or use the AI1 Emu artwork tool on a PC.", x + 64, iy + 54, 15, t.muted, w - 100, 22, lines);
 #endif
-  p.text(std::to_string(all.size()) + " games found \xC2\xB7 " + std::to_string(consoles.size()) + " consoles", x + 64, iy + 136, 14, t.muted, ui::Bold, w - 100);
+  p.text(std::to_string(all.size()) + " games found \xC2\xB7 " + std::to_string(consoles.size()) + " consoles", x + 64, iy + ch - 34, 14, t.muted, ui::Bold, w - 100);
+  }
  }
  if (section == SecUpdates) {
   int by = y + 78;
@@ -1753,7 +2245,7 @@ void LibraryUI::drawAbout(int x, int y, int w, int h) {
    else if (bw >= 56 && bh >= 26) p.text(bytesLabel(item.bytes), bx + 8, by + 6, 12, ink, ui::Medium, bw - 12);
   }
  }
-#ifdef RETROVERSE_WINDOWS_PREVIEW
+#if defined(RETROVERSE_WINDOWS_PREVIEW) && !defined(__ANDROID__)
  {
   size_t extra = extraGameFolders(root).size();
   std::string more = "Add a game folder in Settings \xE2\x80\xBA Library, or drag one onto this window (F5 rescans)";

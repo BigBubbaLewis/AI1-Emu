@@ -4,6 +4,8 @@
 // Everything is a small text file under the data root, so it survives updates.
 #pragma once
 #include "ui_kit.h"
+#include <array>
+#include <cstdint>
 #include <ctime>
 #include <map>
 #include <set>
@@ -17,15 +19,35 @@ struct GameplaySettings {
  bool ffToggle = false; // false: hold the button, true: press to toggle
  bool rewind = true;
  int screen = 0;       // 0 fit, 1 pixel perfect, 2 stretch
- int look = 0;         // 0 sharp, 1 smooth, 2 LCD grid, 3 CRT lines, 4 crisp (desktop: even sharp pixels)
+ int look = 0;         // 0 sharp, 1 smooth, 2 LCD grid, 3 CRT lines, 4 crisp (even sharp pixels)
  bool muteFastForward = true;
  int volume = 3;       // 0 mute, 1 50%, 2 75%, 3 100%
  bool boost = false;   // raise the CPU clock while playing (more heat and battery use)
  bool dsThreaded = true; // DS: draw 3D on a second CPU core (applies when the game starts)
+ bool stats = false;   // speed overlay: frames per second and game speed while playing
+ // Button remapping: for each of the game's buttons (in remapButtonName order), the index of
+ // the player's button that presses it. {0..9} is the normal layout.
+ std::array<unsigned char, 10> buttons{{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}};
 };
+// The ten buttons that can be remapped: A B X Y L R ZL ZR + -. Index i is pad:: bit i.
+constexpr int remapButtonCount = 10;
+const char* remapButtonName(int index);   // "A", "B", ..., "ZR", "+", "-"
+int remapButtonIndex(const std::string& name); // -1 when it is not one of the ten
+bool buttonsRemapped(const GameplaySettings& g);
+// Applies the remapping to Switch-layout button bits (HidNpadButton: A=0 B=1 X=2 Y=3 L=6 R=7
+// ZL=8 ZR=9 Plus=10 Minus=11, the same on every platform). Other bits pass through unchanged.
+uint64_t remapButtons(const GameplaySettings& g, uint64_t held);
+// Gives the game's button `target` to the player's button `source`; whichever game button
+// had `source` before takes `target`'s old button, so every button still does one thing.
+void assignButton(GameplaySettings& g, int target, int source);
 const float* fastForwardSpeeds(); // 4 entries
 const char* fastForwardLabel(int index);
 float volumeScale(int volume);
+// Game / music balance (0..10), like a party chat slider: 5 plays both at full volume, lower
+// values turn the music down, higher values turn the game down.
+float gameMixScale(int mix);
+float musicMixScale(int mix);
+std::string musicMixLabel(int mix); // "Game 100% \u00b7 Music 60%", "Game only", ...
 
 struct AppSettings {
  std::string theme = "white";  // preset id or "custom"
@@ -35,6 +57,29 @@ struct AppSettings {
  bool wallpaper = false;       // use themes/wallpaper.png|jpg as the background
  int sort = 0;                 // 0 recently played, 1 A-Z, 2 Z-A, 3 most played
  bool tipShown = false;        // first-game "open the menu" tip
+#ifdef __ANDROID__
+ int homeStyle = 1;            // 0 classic, 1 big picture (large covers, game art fills the screen)
+#else
+ int homeStyle = 0;
+#endif
+ bool lanShare = false;        // PC: share the library's games on the home network (lan_share.h)
+ bool wifiHintShown = false;   // PC: the one-time "share on home Wi-Fi" hint has been shown
+ bool noticeShown = false;     // the first-run "no games included, play games you own" notice
+ // Settings > Sound
+ bool uiSounds = false;        // menu sounds, made in code (ui_sound.h)
+ int uiSoundVolume = 1;        // 0 low, 1 medium, 2 high
+ bool music = false;           // background music: the player's own themes/music.wav
+ int musicVolume = 1;
+ bool musicInGame = false;     // keep the music playing in games, mixed into the game's sound
+ int musicMix = 5;             // game / music balance, 0 (game only) .. 10 (music only); 5 both full
+ // Settings > Display
+ int background = 0;           // 0 theme colour, 1 my picture, 2 slideshow (themes/wallpapers/), 3 game art
+ int backgroundDim = 1;        // 0 none, 1 light, 2 medium, 3 strong: shade over pictures
+ bool backgroundBlur = false;  // softens pictures behind the menus
+ int textSize = 0;             // 0 normal, 1 large, 2 larger
+ bool highContrast = false;    // stronger text and outlines
+ bool reduceMotion = false;    // no sliding or fading
+ bool syncExtras = true;       // devices: songs and the look come and go with the PC (lan_share.h)
  GameplaySettings gameplay;
 };
 std::string settingsPath(const std::string& root);

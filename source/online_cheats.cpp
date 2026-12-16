@@ -10,6 +10,11 @@
 #include <switch.h>
 #include <curl/curl.h>
 #include "network.h"
+#else
+#include "sha256.h"
+#ifdef AI1EMU_DESKTOP_NETWORK
+#include "https_get.h"
+#endif
 #endif
 namespace {
 const char* origin="https://ai1emu-cheats.freegamez.workers.dev";
@@ -19,7 +24,7 @@ bool matchesHash(const std::string& data,const std::string& sha){
 #ifdef __SWITCH__
  unsigned char bytes[32];sha256CalculateHash(bytes,data.data(),data.size());char value[65]{};for(int i=0;i<32;++i)std::snprintf(value+i*2,3,"%02x",bytes[i]);return sha==value;
 #else
- (void)data;(void)sha;return false; // Preview cannot download/import cheats; tests exercise the real parsers.
+ return sha==sha256Hex(data.data(),data.size());
 #endif
 }
 }
@@ -49,8 +54,14 @@ bool OnlineCheats::fetch(std::string& output,size_t limit){
  curl_easy_setopt(curl,CURLOPT_NOPROGRESS,0L);curl_easy_setopt(curl,CURLOPT_XFERINFOFUNCTION,+[](void* p,curl_off_t,curl_off_t,curl_off_t,curl_off_t)->int{return static_cast<OnlineCheats*>(p)->cancelled?1:0;});curl_easy_setopt(curl,CURLOPT_XFERINFODATA,this);
  auto result=curl_easy_perform(curl);long status=0;curl_easy_getinfo(curl,CURLINFO_RESPONSE_CODE,&status);curl_easy_cleanup(curl);
  if(result!=CURLE_OK||status!=200){set(Failed,cancelled?"Download cancelled":result==CURLE_PEER_FAILED_VERIFICATION?"HTTPS certificate error. Check Switch date and time.":"Cheat service unavailable. Check Wi-Fi and retry.");return false;}output=std::move(sink.data);return true;
+#elif defined(AI1EMU_DESKTOP_NETWORK)
+ // PC and Android: the same request through the box-art downloader (https_get.cpp).
+ std::string body,error;long status=0;
+ bool ok=httpsGet(std::string(origin)+requestPath,body,status,error,cancelled,limit);
+ if(!ok||status!=200){set(Failed,cancelled?"Download cancelled":"Cheat service unavailable. Check your internet connection and retry.");return false;}
+ output=std::move(body);return true;
 #else
- (void)output;(void)limit;set(Failed,"Online downloads require the Switch build");return false;
+ (void)output;(void)limit;set(Failed,"Online downloads are not in this build");return false;
 #endif
 }
 void OnlineCheats::run(){

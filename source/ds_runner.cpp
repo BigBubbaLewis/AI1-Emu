@@ -17,6 +17,8 @@
 #include "safe_file.h"
 #include "ds_audio.h"
 #include "safe_file.h"
+#include "autotune.h"
+#include "tune_options.h"
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -30,11 +32,14 @@
 namespace fs=std::filesystem;
 static SDL_Renderer* renderer;static SDL_Texture* texture;static SDL_AudioDeviceID audio;static PadState padState,abortPad;
 static unsigned audioRate=32768;static DSAudioQueue audioQueue;
-static uint64_t held;static unsigned pixel=RETRO_PIXEL_FORMAT_0RGB1555;static Platform platform=Platform::Unknown;
+static uint64_t held,gameHeld;static unsigned pixel=RETRO_PIXEL_FORMAT_0RGB1555;static Platform platform=Platform::Unknown;
 static std::string root,systemDir,saveDir,prefix;static std::map<std::string,std::string> options;
 static bool quit=false,touch=false,running=false,suppressPresent=false;static float touchX=128,touchY=96;static int layout=0;static double fps=60,aspect=0;
 static CpuBoost boost;static bool dsThreaded=true;static unsigned frameW=0,frameH=0;static GameSession* session=nullptr;static std::vector<int16_t> audioScratch;
 static std::string logPath,abortError;static Uint64 frameStarted=0,lastAbortPoll=0;
+// AI1 AutoTune: this launch's mode and overrides, the options the core declared, whether saves are
+// off (a test), and what is needed to start this runner again (it chainloads itself between tests).
+static autotune::Launch tune;static autotune::Declared declared;static bool noSaves=false;static std::string selfPath,gameArg,coverArg,relaunchMode;
 static void logMessage(enum retro_log_level,const char* fmt,...){FILE* f=logPath.empty()?nullptr:fopen(logPath.c_str(),"a");if(!f)return;va_list args;va_start(args,fmt);vfprintf(f,fmt,args);va_end(args);fclose(f);}
 static void phase(const char* title){logMessage(RETRO_LOG_INFO,"%llu ms: %s\n",(unsigned long long)SDL_GetTicks64(),title);coreStatus(renderer,title);}
 extern "C" bool ai1CoreAbortRequested(){
@@ -46,8 +51,8 @@ extern "C" bool ai1CoreAbortRequested(){
  if(frameStarted&&now-frameStarted>5000){abortError="DS frame timed out. See logs/core-nds.log (or core-dsi.log).";quit=true;logMessage(RETRO_LOG_ERROR,"Frame exceeded five seconds; cooperative abort requested\n");return true;}
  return false;
 }
-static void definitions(const retro_core_option_definition* defs){if(defs)for(auto* d=defs;d->key;++d)if(d->default_value)options[d->key]=d->default_value;}
-static void definitions2(const retro_core_option_v2_definition* defs){if(defs)for(auto* d=defs;d->key;++d)if(d->default_value)options[d->key]=d->default_value;}
+static void definitions(const retro_core_option_definition* defs){autotune::declare(declared,defs);if(defs)for(auto* d=defs;d->key;++d)if(d->default_value)options[d->key]=d->default_value;}
+static void definitions2(const retro_core_option_v2_definition* defs){autotune::declare(declared,defs);if(defs)for(auto* d=defs;d->key;++d)if(d->default_value)options[d->key]=d->default_value;}
 static bool environment(unsigned command,void* data){switch(command){
  case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:readInputDescriptors(data);return true;
  case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:static_cast<retro_log_callback*>(data)->log=logMessage;return true;
@@ -56,8 +61,9 @@ static bool environment(unsigned command,void* data){switch(command){
  case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL:definitions(static_cast<retro_core_options_intl*>(data)->us);return true;
  case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:definitions2(static_cast<retro_core_options_v2*>(data)->definitions);return true;
  case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:definitions2(static_cast<retro_core_options_v2_intl*>(data)->us->definitions);return true;
- case RETRO_ENVIRONMENT_SET_VARIABLES:{auto* v=static_cast<retro_variable*>(data);for(;v&&v->key;++v){std::string value=v->value?v->value:"";auto at=value.find(';');if(at!=std::string::npos){value=value.substr(at+1);while(!value.empty()&&value.front()==' ')value.erase(0,1);options[v->key]=value.substr(0,value.find('|'));}}return true;}
+ case RETRO_ENVIRONMENT_SET_VARIABLES:{auto* v=static_cast<retro_variable*>(data);autotune::declare(declared,v);for(;v&&v->key;++v){std::string value=v->value?v->value:"";auto at=value.find(';');if(at!=std::string::npos){value=value.substr(at+1);while(!value.empty()&&value.front()==' ')value.erase(0,1);options[v->key]=value.substr(0,value.find('|'));}}return true;}
  case RETRO_ENVIRONMENT_GET_VARIABLE:{auto* v=static_cast<retro_variable*>(data);const char* fixed=nullptr;
+  {auto tuned=tune.overrides.find(v->key);if(tuned!=tune.overrides.end()&&autotune::allowedOverride(platform,v->key,tuned->second)){v->value=tuned->second.c_str();return true;}}
   if(!strcmp(v->key,"melonds_screen_layout"))fixed="Top/Bottom";else if(!strcmp(v->key,"melonds_screen_gap"))fixed="0";else if(!strcmp(v->key,"melonds_touch_mode"))fixed="Touch";else if(!strcmp(v->key,"melonds_opengl_renderer"))fixed="disabled";else if(!strcmp(v->key,"melonds_boot_directly"))fixed="enabled";else if(!strcmp(v->key,"melonds_console_mode"))fixed=platform==Platform::DSi?"DSi":"DS";
   else if(!strcmp(v->key,"melonds_threaded_renderer"))fixed=dsThreaded?"enabled":"disabled";
   else if(!strcmp(v->key,"genesis_plus_gx_system_hw"))fixed=platform==Platform::GameGear?"game gear":platform==Platform::MasterSystem?"master system":"mega drive / genesis";
@@ -82,9 +88,9 @@ static void drawGameFrame(){
 }
 static void video(const void* data,unsigned w,unsigned h,size_t pitch){if(!data||data==RETRO_HW_FRAME_BUFFER_VALID)return;static unsigned lastPixel=99;if(w!=frameW||h!=frameH||pixel!=lastPixel){if(texture)SDL_DestroyTexture(texture);texture=SDL_CreateTexture(renderer,pixel==RETRO_PIXEL_FORMAT_RGB565?SDL_PIXELFORMAT_RGB565:pixel==RETRO_PIXEL_FORMAT_XRGB8888?SDL_PIXELFORMAT_ARGB8888:SDL_PIXELFORMAT_ARGB1555,SDL_TEXTUREACCESS_STREAMING,w,h);frameW=w;frameH=h;lastPixel=pixel;}if(!texture)return;SDL_UpdateTexture(texture,nullptr,data,int(pitch));
  if(session)session->captureFrame(data,w,h,pitch,pixel);if(suppressPresent)return;drawGameFrame();if(session)session->drawOverlay();SDL_RenderPresent(renderer);}
-static size_t samples(const int16_t* data,size_t n){float gain=session?session->audioScale():1.f;if(gain<=0)return n;const int16_t* out=data;if(gain<.999f){audioScratch.assign(data,data+n*2);for(auto& s:audioScratch)s=int16_t(s*gain);out=audioScratch.data();}if(!audioQueue.push(out,n,ai1CoreAbortRequested)){logMessage(RETRO_LOG_ERROR,"Audio enqueue stopped: %s\n",SDL_GetError());return 0;}return n;}
+static size_t samples(const int16_t* data,size_t n){float gain=session?session->audioScale():1.f;if(gain<=0&&!(session&&session->musicPlaying()))return n;const int16_t* out=session?session->mixAudio(data,n,audioRate,audioScratch):data;if(!audioQueue.push(out,n,ai1CoreAbortRequested)){logMessage(RETRO_LOG_ERROR,"Audio enqueue stopped: %s\n",SDL_GetError());return 0;}return n;}
 static void sample(int16_t a,int16_t b){int16_t v[]={a,b};samples(v,1);}
-static int16_t input(unsigned port,unsigned device,unsigned,unsigned id){if(port||(session&&session->menuOpen()))return 0;if(device==RETRO_DEVICE_POINTER){if(id==RETRO_DEVICE_ID_POINTER_PRESSED)return touch||(held&HidNpadButton_StickR);if(id==RETRO_DEVICE_ID_POINTER_X)return int16_t(touchX*65536/256-32768);if(id==RETRO_DEVICE_ID_POINTER_Y)return int16_t((192+touchY)*65536/384-32768);return 0;}if(device!=RETRO_DEVICE_JOYPAD)return 0;static const uint64_t keys[]={HidNpadButton_B,HidNpadButton_Y,HidNpadButton_Minus,HidNpadButton_Plus,HidNpadButton_Up,HidNpadButton_Down,HidNpadButton_Left,HidNpadButton_Right,HidNpadButton_A,HidNpadButton_X,HidNpadButton_L,HidNpadButton_R};return id<12&&(held&keys[id])?1:0;}
+static int16_t input(unsigned port,unsigned device,unsigned,unsigned id){if(port||(session&&(session->menuOpen()||session->benchmarking())))return 0;if(device==RETRO_DEVICE_POINTER){if(id==RETRO_DEVICE_ID_POINTER_PRESSED)return touch||(held&HidNpadButton_StickR);if(id==RETRO_DEVICE_ID_POINTER_X)return int16_t(touchX*65536/256-32768);if(id==RETRO_DEVICE_ID_POINTER_Y)return int16_t((192+touchY)*65536/384-32768);return 0;}if(device!=RETRO_DEVICE_JOYPAD)return 0;static const uint64_t keys[]={HidNpadButton_B,HidNpadButton_Y,HidNpadButton_Minus,HidNpadButton_Plus,HidNpadButton_Up,HidNpadButton_Down,HidNpadButton_Left,HidNpadButton_Right,HidNpadButton_A,HidNpadButton_X,HidNpadButton_L,HidNpadButton_R};return id<12&&(gameHeld&keys[id])?1:0;}
 static std::vector<char> read(const std::string& p){std::ifstream f(p,std::ios::binary|std::ios::ate);if(!f)return {};auto n=f.tellg();if(n<=0||n>512LL*1024*1024)return {};std::vector<char> out(static_cast<size_t>(n));f.seekg(0);f.read(out.data(),out.size());return f?std::move(out):std::vector<char>{};}
 static std::vector<char> readRom(const std::string& p){
  std::ifstream f(p,std::ios::binary|std::ios::ate);if(!f){abortError="ROM could not be opened.";return {};}
@@ -95,12 +101,18 @@ static std::vector<char> readRom(const std::string& p){
 }
 // Swap in via safeWriteFile: a plain rename onto an existing save fails on the Switch.
 static bool write(const std::string& p,const void* data,size_t n){return safeWriteFile(p,data,n);}
-static void returnToLibrary(const std::string& message){if(!message.empty()){std::ofstream f(root+"launch-error.txt");f<<message;}envSetNextLoad("sdmc:/switch/ai1emu/AI1Emu.nro","sdmc:/switch/ai1emu/AI1Emu.nro");}
+static void returnToLibrary(const std::string& message){if(!message.empty()){std::ofstream f(root+"launch-error.txt");f<<message;}
+ // AI1 AutoTune: the next test (or the results) runs in a fresh copy of this runner.
+ if(message.empty()&&!relaunchMode.empty()&&!selfPath.empty()){std::string args=selfPath+" \""+gameArg+"\" \""+root+"\" "+std::to_string(int(platform))+" "+relaunchMode+" \""+coverArg+"\"";if(R_SUCCEEDED(envSetNextLoad(selfPath.c_str(),args.c_str())))return;}
+ envSetNextLoad("sdmc:/switch/ai1emu/AI1Emu.nro","sdmc:/switch/ai1emu/AI1Emu.nro");}
 static uint32_t padBits(uint64_t b){static const std::pair<uint64_t,uint32_t> keys[]={{HidNpadButton_A,pad::A},{HidNpadButton_B,pad::B},{HidNpadButton_X,pad::X},{HidNpadButton_Y,pad::Y},{HidNpadButton_L,pad::L},{HidNpadButton_R,pad::R},{HidNpadButton_ZL,pad::ZL},{HidNpadButton_ZR,pad::ZR},{HidNpadButton_Plus,pad::Plus},{HidNpadButton_Minus,pad::Minus},{HidNpadButton_Up,pad::Up},{HidNpadButton_Down,pad::Down},{HidNpadButton_Left,pad::Left},{HidNpadButton_Right,pad::Right},{HidNpadButton_StickL,pad::LStick},{HidNpadButton_StickR,pad::RStick}};uint32_t bits=0;for(auto& k:keys)if(b&k.first)bits|=k.second;return bits;}
 int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=argv[2];platform=static_cast<Platform>(std::atoi(argv[3]));bool resume=argc>4&&std::string(argv[4])=="resume";std::string cover=argc>5?argv[5]:"";prefix=gameSavePrefix(root,game);dsThreaded=loadGameplay(root,prefix).dsThreaded;systemDir=root+"system/"+platformInfo(platform).slug;
  // melonDS owns its SRAM internally. A unique per-game save directory prevents
  // collisions even when identical ROM filenames appear in different folders.
- saveDir=isDualScreen(platform)?prefix+".files":root+"saves/"+platformInfo(platform).slug;
+ saveDir=isDualScreen(platform)?prefix+".files":profileRoot(root)+"saves/"+platformInfo(platform).slug;
+ // AI1 AutoTune: a test launch works on a scratch copy of the save folder and writes no saves.
+ selfPath=argv[0];gameArg=game;coverArg=cover;tune=autotune::prepareLaunch(root,game,platform,argc>4?argv[4]:"play");noSaves=tune.bench;
+ if(noSaves)saveDir=autotune::prepareScratchSaves(root,isDualScreen(platform)?prefix+".files":"");
  fs::create_directories(saveDir);fs::create_directories(systemDir);fs::create_directories(fs::path(prefix).parent_path());
  fs::create_directories(root+"logs");logPath=root+"logs/core-"+platformInfo(platform).slug+".log";{std::ofstream log(logPath);log<<"AI1 Emu 0.5 DS buffered-audio runner\nPlatform: "<<platformInfo(platform).slug<<"\nROM: "<<game<<"\nData root: "<<root<<"\nApplet type: "<<int(appletGetAppletType())<<"\n";}
  if(platform==Platform::DSi){for(const char* name:{"dsi_bios7.bin","dsi_bios9.bin","dsi_firmware.bin","dsi_nand.bin"})if(!fs::exists(systemDir+"/"+name)){returnToLibrary("DSi requires your own BIOS, firmware and NAND in system/dsi. DSi states are unsupported.");return 1;}}
@@ -114,23 +126,29 @@ int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=
  phase("LOADING GAME");bool loaded=false;try{loaded=!quit&&abortError.empty()&&(coreInfo.need_fullpath||!rom.empty())&&retro_load_game(&info);}catch(const std::bad_alloc&){abortError="Not enough memory to load this game. Use full-memory application mode.";}catch(const std::exception& e){abortError="Core startup failed. See its log.";logMessage(RETRO_LOG_ERROR,"Exception: %s\n",e.what());}std::string failure;
  if(loaded)phase("STARTING GAME");
  if(loaded){auto ram=read(newestSave(prefix+".sav"));size_t n=retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);void* data=retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);if(data&&!ram.empty()&&ram.size()<=n)memcpy(data,ram.data(),ram.size());retro_system_av_info av{};retro_get_system_av_info(&av);aspect=av.geometry.aspect_ratio;fps=av.timing.fps>1?av.timing.fps:60;SDL_AudioSpec audioSpec{};audioRate=unsigned(av.timing.sample_rate);audioSpec.freq=int(audioRate);audioSpec.format=AUDIO_S16SYS;audioSpec.channels=2;audioSpec.samples=512;audio=SDL_OpenAudioDevice(nullptr,0,&audioSpec,nullptr,0);audioQueue.configure(audio,audioRate);if(!audio)logMessage(RETRO_LOG_ERROR,"SDL audio open failed: %s\n",SDL_GetError());
- auto persist=[&]{size_t size=retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);void* ptr=retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);if(ptr&&size&&!write(prefix+".sav",ptr,size))failure="Game save write failed. Check free SD space.";};
+ auto persist=[&]{if(noSaves)return;size_t size=retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);void* ptr=retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);if(ptr&&size&&!write(prefix+".sav",ptr,size))failure="Game save write failed. Check free SD space.";};
  CoreHooks hooks;hooks.serializeSize=[]{return retro_serialize_size();};hooks.serialize=[](void* d,size_t s){return retro_serialize(d,s);};hooks.unserialize=[](const void* d,size_t s){return retro_unserialize(d,s);};hooks.reset=[]{retro_reset();};hooks.cheatReset=[]{retro_cheat_reset();};hooks.cheatSet=[](unsigned i,bool on,const char* c){retro_cheat_set(i,on,c);};
  SessionOptions opt;opt.gameButtons=gameButtonNames();opt.dualScreen=isDualScreen(platform);opt.setBoost=[](bool on){boost.set(on);};
  if(opt.dualScreen){opt.hotkeys=false;opt.rewind=false;opt.screenModes=false;opt.looks=false;opt.dsLayout=&layout;opt.cheatsNote="";}
  if(platform==Platform::DSi){opt.states=false;opt.statesNote="DSi save states are not supported by this emulator. Your game's own saves still work.";}
+ opt.autotune=true;opt.launch=tune;opt.coreId=std::string(coreInfo.library_name?coreInfo.library_name:"core")+" "+(coreInfo.library_version?coreInfo.library_version:"");opt.coreFps=fps;opt.declared=declared;
+ opt.optionValue=[](const std::string& key){retro_variable v{key.c_str(),nullptr};return environment(RETRO_ENVIRONMENT_GET_VARIABLE,&v)&&v.value?std::string(v.value):std::string();};
  GameSession menu(renderer,root,game,platform,prefix,cover,hooks,opt);session=&menu;running=true;
- if(resume)menu.loadSlot(0,true);
- auto stamp=std::to_string(std::time(nullptr));write(prefix+".lastplayed",stamp.data(),stamp.size());double next=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();unsigned frames=0;double inputTime=next;uint64_t lastHeld=0;
- while(appletMainLoop()&&!quit){double tick=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();float cursorStep=float(std::min(.05,tick-inputTime))*150.f;inputTime=tick;padUpdate(&padState);held=padGetButtons(&padState);uint64_t down=held&~lastHeld;lastHeld=held;
+ if(!menu.autotuneStart()&&resume)menu.loadSlot(0,true);
+ auto stamp=std::to_string(std::time(nullptr));if(!noSaves)write(prefix+".lastplayed",stamp.data(),stamp.size());double next=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();unsigned frames=0;double inputTime=next;uint64_t lastHeld=0;
+ while(appletMainLoop()&&!quit){double tick=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();float cursorStep=float(std::min(.05,tick-inputTime))*150.f;inputTime=tick;padUpdate(&padState);held=padGetButtons(&padState);gameHeld=session?remapButtons(session->gameplay(),held):held; // the game sees the remapped buttons; menus and shortcuts use the real ones
+  uint64_t down=held&~lastHeld;lastHeld=held;
   bool cornerTap=false;SDL_Event e;while(SDL_PollEvent(&e)){if(e.type==SDL_FINGERUP)touch=false;if(menu.menuOpen())continue;if(isDualScreen(platform)&&(e.type==SDL_FINGERDOWN||e.type==SDL_FINGERMOTION)){auto rect=dualScreenLayout(layout);touch=bottomScreenPoint(rect.bottom,e.tfinger.x*1280,e.tfinger.y*720,touchX,touchY);}else if(!isDualScreen(platform)&&e.type==SDL_FINGERDOWN&&e.tfinger.x>.91f&&e.tfinger.y<.17f)cornerTap=true;}
   boost.keep();if(!menu.update(padBits(held),padBits(down),cornerTap))break;
   if(menu.menuOpen()){audioQueue.reset();menu.drawMenu(drawGameFrame);SDL_RenderPresent(renderer);SDL_Delay(12);next=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();continue;}
   if(isDualScreen(platform)){if(down&HidNpadButton_StickL){layout=(layout+1)%3;touch=false;}auto stick=padGetStickPos(&padState,1);if(std::abs(stick.x)>5000)touchX=std::clamp(touchX+stick.x/32768.f*cursorStep,0.f,255.f);if(std::abs(stick.y)>5000)touchY=std::clamp(touchY-stick.y/32768.f*cursorStep,0.f,191.f);}
   double now=double(SDL_GetPerformanceCounter())/SDL_GetPerformanceFrequency();if(now<next){SDL_Delay(1);continue;}
-  int count=menu.framesThisLoop();for(int i=0;i<count;++i){suppressPresent=i+1<count;frameStarted=SDL_GetTicks64();retro_run();frameStarted=0;menu.afterFrame();if(frames<2)logMessage(RETRO_LOG_INFO,"Frame %u returned\n",frames);if(++frames%300==0)persist();}suppressPresent=false;
+  int count=menu.framesThisLoop();for(int i=0;i<count;++i){suppressPresent=i+1<count;frameStarted=SDL_GetTicks64();Uint64 ranStart=SDL_GetPerformanceCounter();retro_run();double ranMs=double(SDL_GetPerformanceCounter()-ranStart)*1000.0/double(SDL_GetPerformanceFrequency());frameStarted=0;menu.afterFrame(ranMs);if(frames<2)logMessage(RETRO_LOG_INFO,"Frame %u returned\n",frames);if(++frames%300==0)persist();}suppressPresent=false;
   next+=menu.fastForward()?1.0/fps:dsAudioFrameInterval(fps,audio?SDL_GetQueuedAudioSize(audio):0,dsAudioTargetBytes(audioRate),audioQueue.playing);if(now-next>.15)next=now+1.0/fps;
- }menu.finish(true);boost.set(false);session=nullptr;running=false;persist();retro_unload_game();}else if(!quit)failure="Game could not be loaded. Check firmware and logs/core-"+std::string(platformInfo(platform).slug)+".log";
+ }menu.finish(true);relaunchMode=menu.relaunchMode();boost.set(false);session=nullptr;running=false;persist();retro_unload_game();}else if(!quit)failure="Game could not be loaded. Check firmware and logs/core-"+std::string(platformInfo(platform).slug)+".log";
+ // An AutoTune test whose configuration would not load: recorded as failed, then the next test.
+ if(!loaded&&tune.bench&&!quit){size_t pass=size_t(tune.pass);if(pass<tune.run.results.size()){tune.run.results[pass].status=2;tune.run.results[pass].note="The game would not start with this setting";}tune.run.inPass=false;tune.run.next=tune.pass+1;autotune::saveRun(root,tune.run);relaunchMode="autotune";failure.clear();abortError.clear();}
+ if(!relaunchMode.empty())logMessage(RETRO_LOG_INFO,"AutoTune: starting again with mode %s\n",relaunchMode.c_str());
  if(!abortError.empty())failure=abortError;logMessage(RETRO_LOG_INFO,"Exiting core: %s\n",failure.c_str());
  logMessage(RETRO_LOG_INFO,"Audio diagnostics: rate=%u underruns=%u queue_waits=%u\n",audioRate,audioQueue.underruns,audioQueue.waits);retro_deinit();if(audio)SDL_CloseAudioDevice(audio);if(texture)SDL_DestroyTexture(texture);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);SDL_Quit();romfsExit();returnToLibrary(failure);return loaded?0:1;
 }

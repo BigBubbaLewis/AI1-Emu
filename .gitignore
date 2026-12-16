@@ -35,3 +35,7 @@ assets/artwork-development/
 *.dsi
 *.nsp
 *.xci
+
+# Android signing keys (test and release) never belong in the repository
+*.jks
+*.keystore

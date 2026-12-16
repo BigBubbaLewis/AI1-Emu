@@ -2,6 +2,7 @@
 // Desktop only: the system's folder picker, for "Add a game folder" in Settings > Library.
 // Windows uses the standard folder dialog (modal to the AI1 Emu window). Linux asks zenity
 // or kdialog on a background thread so the window keeps drawing; poll() collects the answer.
+// Android uses the system folder picker (MainActivity.pickFolder), also from a background thread.
 #include <SDL.h>
 #include <atomic>
 #include <string>
@@ -22,6 +23,9 @@
 #include <vector>
 extern char** environ;
 #endif
+#ifdef __ANDROID__
+#include "android_glue.h"
+#endif
 
 namespace desktop {
 
@@ -31,7 +35,9 @@ public:
 
  // Closing AI1 Emu closes a picker that is still open.
  ~FolderPicker() {
-#ifndef _WIN32
+#if defined(__ANDROID__)
+  child = -1; // ends the wait for the system picker
+#elif !defined(_WIN32)
   pid_t open = child.load();
   if (open > 0) kill(open, SIGTERM);
 #endif
@@ -119,6 +125,21 @@ private:
   return false;
  }
 
+#ifdef __ANDROID__
+ // Android: the system folder picker. MainActivity turns the chosen folder into a file path,
+ // which needs "All files access" ("!" without it: Unavailable); "-" means cancelled.
+ static Result pickLinux(const std::string&, std::string& out, std::atomic<pid_t>& child) {
+  android::callVoid("pickFolder");
+  for (;;) {
+   if (child.load() < 0) return Result::Cancelled;
+   std::string answer = android::callString("takePickedFolder");
+   if (answer == "-") return Result::Cancelled;
+   if (answer == "!") return Result::Unavailable;
+   if (!answer.empty()) { out = answer; return Result::Picked; }
+   SDL_Delay(100);
+  }
+ }
+#else
  static Result pickLinux(const std::string& title, std::string& out, std::atomic<pid_t>& child) {
   std::string home = std::getenv("HOME") ? std::getenv("HOME") : "/";
   std::vector<std::string> args;
@@ -151,6 +172,7 @@ private:
   if (WIFEXITED(status) && WEXITSTATUS(status) == 0 && !text.empty()) { out = text; return Result::Picked; }
   return Result::Cancelled;
  }
+#endif
 #endif
 };
 

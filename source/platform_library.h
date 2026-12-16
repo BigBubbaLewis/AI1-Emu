@@ -23,6 +23,17 @@ bool sameRomContent(const std::string& a, const std::string& b, std::uintmax_t f
 const char* thumbnailRepository(Platform p);
 std::vector<std::string> filterLibrary(const std::vector<std::string>& all,int category);
 std::string gameSavePrefix(const std::string& root,const std::string& game);
+// Players (Settings > Library > Player): up to four people sharing a console, each with their
+// own saves, save states, play history, favourites and achievements. Player 1 keeps the
+// original folders, so nothing ever moves; players 2-4 keep theirs in profiles/player<n>/.
+constexpr int maxPlayers=4;
+int activePlayer(const std::string& root);                 // 0..3, from profiles/active.txt
+bool setActivePlayer(const std::string& root,int player);
+std::string playerRoot(const std::string& root,int player); // root for player 1
+std::string profileRoot(const std::string& root);           // the active player's playerRoot
+std::string playerName(int player);                         // "Player 1"..
+// gameSavePrefix for a given player's folder (saveRoot from playerRoot).
+std::string gameSavePrefixIn(const std::string& root,const std::string& saveRoot,const std::string& game);
 bool isDualScreen(Platform platform);
 // Consoles that need full-memory application mode (not the album applet).
 bool needsFullMemory(Platform platform);

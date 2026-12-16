@@ -20,15 +20,22 @@ for m in libretro/libretro-common ext/armips ext/glslang ext/SPIRV-Cross ext/rap
          ext/cpu_features ext/rcheevos ext/naett ext/libchdr ext/lua ext/freetype ext/nanosvg ext/aemu_postoffice ext/OpenXR-SDK; do
   git submodule update --init --depth 1 -q -- "$m"
 done
+# Android only: libadrenotools (and its linkernsbypass), used by PPSSPP's Android build.
+git submodule update --init --recursive --depth 1 -q -- ext/libadrenotools
 
 # FFmpeg (game videos): PPSSPP's own FFmpeg tree, without the prebuilt libraries for
-# other platforms. Its Linux x86-64 libraries are used as they are; Windows ones are
-# built here with MinGW, using the decoders PPSSPP's own build scripts enable.
+# other platforms. Its Linux x86-64 and Android arm64 / x86-64 libraries are used as they
+# are; Windows ones are built here with MinGW, using the decoders PPSSPP's own build
+# scripts enable. An older checkout without the Android ones gets them added.
+sparse='/*\n!/android/armv7/\n!/android/x86/\n!/ios/\n!/macosx/\n!/Windows/aarch64/\n!/Windows/x86/\n!/Windows/ARM/\n!/Windows/ARM64/\n!/WindowsUWP/\n!/linux/arm*/\n!/linux/aarch64/\n!/linux/mips*/\n!/linux/riscv*/\n!/linux/loongarch*/\n!/linux/x86/\n!/tvos/\n!/wiiu/\n'
+if [ -e ffmpeg/.git ] && [ ! -d ffmpeg/android/arm64 ]; then
+  (cd ffmpeg && printf "$sparse" >"$(git rev-parse --git-dir)/info/sparse-checkout" && git sparse-checkout reapply)
+fi
 if [ ! -d ffmpeg/.git ] && [ ! -f ffmpeg/.git ]; then
   rm -rf ffmpeg
   git clone -q --filter=blob:none --no-checkout https://github.com/hrydgard/ppsspp-ffmpeg.git ffmpeg
   (cd ffmpeg && git sparse-checkout init --no-cone \
-    && printf '/*\n!/android/\n!/ios/\n!/macosx/\n!/Windows/aarch64/\n!/Windows/x86/\n!/Windows/ARM/\n!/Windows/ARM64/\n!/WindowsUWP/\n!/linux/arm*/\n!/linux/aarch64/\n!/linux/mips*/\n!/linux/riscv*/\n!/linux/loongarch*/\n!/linux/x86/\n!/tvos/\n!/wiiu/\n' >.git/info/sparse-checkout \
+    && printf "$sparse" >.git/info/sparse-checkout \
     && git checkout -q "$ffmpeg_commit")
 fi
 if [ ! -f ffmpeg/Windows/x86_64/lib/libavcodec.a ]; then

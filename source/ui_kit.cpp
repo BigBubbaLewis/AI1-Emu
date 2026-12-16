@@ -152,6 +152,7 @@ static constexpr int glyphCount = 224 + extraCount;
 
 Painter::Font* Painter::font(int weight, int size) {
  if (!r || size <= 0) return nullptr;
+ size = std::max(1, int(size * textScale + .5f));
  weight = std::clamp(weight, 0, 3);
  int fam = weight == Mono ? 0 : family;
  long key = (long(fam) * 8 + weight) * 1000 + size;
@@ -237,6 +238,7 @@ int Painter::text(const std::string& s, int x, int y, int size, SDL_Color c, int
 }
 
 int Painter::paragraph(const std::string& s, int x, int y, int size, SDL_Color c, int width, int lineHeight, int maxLines, int weight) {
+ lineHeight = int(lineHeight * textScale + .5f);
  std::vector<std::string> words;
  std::string word;
  for (char ch : s) { if (ch == ' ') { if (!word.empty()) words.push_back(word); word.clear(); } else word += ch; }

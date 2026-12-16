@@ -147,7 +147,7 @@ printf '1 24 "app.manifest"\n1 ICON "ai1emu.ico"\n' >"$work/obj/app.rc"
 
 # --- Frontend objects -----------------------------------------------------------------
 cxx() { "$CXX" -std=c++17 -O2 -DRETROVERSE_WINDOWS_PREVIEW -DAI1EMU_DESKTOP_NETWORK -DAI1EMU_WINDOWS_GAMES $sdl_cflags -Ivendor/mgba/src/platform/libretro "$@"; }
-front=(windows_preview library_ui ui_kit app_data game_session online_cheats game_database platform_library core_runner n64_runner n64_video cover_fetch network)
+front=(windows_preview library_ui ui_sound ui_kit app_data game_session game_shortcut achievements autotune hw_info online_cheats game_database platform_library core_runner n64_runner n64_video cover_fetch network https_get lan_share)
 pids=()
 for s in "${front[@]}"; do
   if [ ! -f "$work/obj/$s.o" ] || [ "source/$s.cpp" -nt "$work/obj/$s.o" ] || [ -n "$(find source -name '*.h' -newer "$work/obj/$s.o" -print -quit)" ]; then
@@ -159,10 +159,10 @@ if [ ! -f "$work/obj/psp_runner.o" ] || [ "source/n64_runner.cpp" -nt "$work/obj
   cxx -DAI1_PSP -c source/n64_runner.cpp -o "$work/obj/psp_runner.o" & pids+=($!)
 fi
 for p in "${pids[@]}"; do wait "$p"; done
-shared=("$work/obj/ui_kit.o" "$work/obj/app_data.o" "$work/obj/game_session.o" "$work/obj/online_cheats.o" "$work/obj/game_database.o" "$work/obj/platform_library.o")
-link() { "$CXX" -static -s "$@" -L"$work/zlib/lib" $sdl_libs -lz -lshlwapi -lws2_32 -mwindows; }
+shared=("$work/obj/ui_kit.o" "$work/obj/ui_sound.o" "$work/obj/game_shortcut.o" "$work/obj/achievements.o" "$work/obj/app_data.o" "$work/obj/game_session.o" "$work/obj/autotune.o" "$work/obj/hw_info.o" "$work/obj/online_cheats.o" "$work/obj/game_database.o" "$work/obj/platform_library.o" "$work/obj/https_get.o")
+link() { "$CXX" -static -s "$@" -L"$work/zlib/lib" $sdl_libs -lz -lwinhttp -lshlwapi -lws2_32 -lole32 -luuid -lshell32 -mwindows; }
 
-link "$work/obj/windows_preview.o" "$work/obj/library_ui.o" "$work/obj/cover_fetch.o" "$work/obj/network.o" "${shared[@]}" "$work/obj/app-res.o" -lwinhttp -o "$bin/AI1Emu.exe"
+link "$work/obj/windows_preview.o" "$work/obj/library_ui.o" "$work/obj/cover_fetch.o" "$work/obj/network.o" "$work/obj/lan_share.o" "${shared[@]}" "$work/obj/app-res.o" -lwinhttp -o "$bin/AI1Emu.exe"
 for core in mgba fceumm snes9x genesis-plus-gx pcsx-rearmed melonds; do
   link "$work/obj/core_runner.o" "${shared[@]}" "$cores/$core.a" "$work/obj/app-res.o" -lpsapi -o "$bin/cores/$core.exe"
 done

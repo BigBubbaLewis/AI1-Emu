@@ -1,7 +1,7 @@
 #pragma once
 // Runner side of save_import.h: a save file dropped on the game window while its pause menu is
 // open replaces the game's save (the previous one goes to <save>.backups first) and restarts the
-// game so it reads the new save. Included by the libretro runners on the PC previews.
+// game so it reads the new save. Also used by the pause menu's Import save page on every version.
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -20,7 +20,7 @@ inline void dropSave(const std::string& file, GameSession& menu, const std::stri
   std::error_code ec;
   auto path = std::filesystem::u8path(file);
   auto size = std::filesystem::file_size(path, ec);
-  if (ec || std::filesystem::is_directory(path, ec)) { menu.toast("Drop a save file (.sav, .srm, .dsv) here", ui::Icon::Info); return; }
+  if (ec || std::filesystem::is_directory(path, ec)) { menu.toast("Use a save file (.sav, .srm, .dsv)", ui::Icon::Info); return; }
   if (size > (64u << 20)) { menu.toast("That file is too big to be a save", ui::Icon::Info); return; }
   std::ifstream in(path, std::ios::binary);
   data.assign(std::istreambuf_iterator<char>(in), {});

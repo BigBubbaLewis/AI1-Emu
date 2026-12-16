@@ -67,6 +67,7 @@ public:
  Theme theme;
  int family = FontRounded;
  int corners = 1; // 0 square, 1 soft, 2 round: scales every radius
+ float textScale = 1.f; // Settings > Display > Text size: every text is drawn this much bigger
 
  void setTheme(const Theme& t) { theme = t; }
  int radius(int base) const;

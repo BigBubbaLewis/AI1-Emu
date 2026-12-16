@@ -15,6 +15,7 @@
 #include "desktop_window.h"
 #include "desktop_text_entry.h"
 #include "keyboard.h"
+#include "touch_pad.h"
 
 typedef uint32_t u32;
 typedef uint64_t u64;
@@ -93,8 +94,18 @@ inline void padUpdate(PadState* p) {
  host::ensureStarted();
  SDL_PumpEvents();
  host::windowTick();
+#ifdef __ANDROID__
+ p->buttons = host::fromPadBits(desktop::keyboardBits() | desktop::controllerBits() | touchpad::bits());
+#else
  p->buttons = host::fromPadBits(desktop::keyboardBits() | desktop::controllerBits());
+#endif
  for (int i = 0; i < 2; ++i) { int x, y; desktop::stick(i, x, y); p->sticks[i] = {x, y}; }
+#ifdef __ANDROID__
+ // On-screen analog stick (N64, PSP) and N64 C buttons (the right stick).
+ int x = 0, y = 0;
+ if (touchpad::stick(x, y)) p->sticks[0] = {x, y};
+ if (touchpad::cStick(x, y)) p->sticks[1] = {x, y};
+#endif
 }
 inline uint64_t padGetButtons(const PadState* p) { return p->buttons; }
 inline HidAnalogStickState padGetStickPos(const PadState* p, int i) { return p->sticks[i & 1]; }

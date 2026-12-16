@@ -4,7 +4,9 @@
 // "<core> <game> <data root> <platform> <play|resume> <cover>".
 #include <switch.h>
 #include <SDL.h>
+#include "lan_share.h"
 #include "library_ui.h"
+#include "achievements.h"
 #include "game_session.h"
 #include "keyboard.h"
 #include "safe_file.h"
@@ -20,6 +22,9 @@
 #include "sysclk_profile.h"
 #include "app_data.h"
 #include "audio_resample.h"
+#include "desktop_overlay.h"
+#include "crisp_scale.h"
+#include "save_drop.h"
 #include <cstdio>
 #include <libretro.h>
 #include "input_descriptors.h"
@@ -51,10 +56,13 @@ static SDL_Renderer* renderer;
 static SDL_Texture* frame;
 static SDL_AudioDeviceID audio;
 static PadState padState;
-static uint64_t held;
+static uint64_t held, gameHeld; // gameHeld: with the player's button remapping applied
 static unsigned pixel = RETRO_PIXEL_FORMAT_0RGB1555, frameW = 0, frameH = 0;
 static std::string root, systemDirectory, coreSaveDirectory;
 static double displayAspect = 1.5;
+static double coreFps = 60;
+static PerfOverlay perf;     // in-game menu > Display > Speed overlay
+static CrispScaler crisp;    // the Crisp look
 static GameSession* session = nullptr;
 static bool suppressPresent = false;
 static std::vector<int16_t> audioScratch;
@@ -101,6 +109,7 @@ static void drawGameFrame() {
  SDL_RenderClear(renderer);
  if (!frame || !session) return;
  SDL_Rect dst = session->gameRect(int(frameW), int(frameH), displayAspect);
+ if (session->gameplay().look == 4 && crisp.draw(renderer, frame, int(frameW), int(frameH), dst)) return;
  SDL_SetTextureScaleMode(frame, session->scaleMode());
  SDL_RenderCopy(renderer, frame, nullptr, &dst);
  session->drawLook(dst, int(frameH));
@@ -120,20 +129,19 @@ static void video(const void* data, unsigned w, unsigned h, size_t pitch) {
  if (suppressPresent) return;
  drawGameFrame();
  if (session) session->drawOverlay();
+ perf.presented(coreFps);
+ if (session && session->gameplay().stats) perf.draw(session->painter(), renderer, nullptr);
  SDL_RenderPresent(renderer);
 }
 
 static size_t samples(const int16_t* data, size_t n) {
  float gain = session ? session->audioScale() : 1.f;
- if (audio && gain > 0) {
+ if (audio && (gain > 0 || (session && session->musicPlaying()))) {
   if (SDL_GetQueuedAudioSize(audio) > 48000) SDL_ClearQueuedAudio(audio);
   size_t frames = n;
   const int16_t* block = rateConverter.process(data, n, rateRatio, frames);
-  if (gain < .999f) {
-   audioScratch.assign(block, block + frames * 2);
-   for (auto& s : audioScratch) s = int16_t(s * gain);
-   SDL_QueueAudio(audio, audioScratch.data(), Uint32(frames * 4));
-  } else SDL_QueueAudio(audio, block, Uint32(frames * 4));
+  const int16_t* q = session ? session->mixAudio(block, frames, audioRate, audioScratch) : block;
+  SDL_QueueAudio(audio, q, Uint32(frames * 4));
  }
  return n;
 }
@@ -141,19 +149,26 @@ static void sample(int16_t l, int16_t r) { int16_t v[] = {l, r}; samples(v, 1); 
 static int16_t input(unsigned port, unsigned device, unsigned, unsigned id) {
  if (port || device != RETRO_DEVICE_JOYPAD || (session && session->menuOpen())) return 0;
  static const uint64_t keys[] = {HidNpadButton_B, HidNpadButton_Y, HidNpadButton_Minus, HidNpadButton_Plus, HidNpadButton_Up, HidNpadButton_Down, HidNpadButton_Left, HidNpadButton_Right, HidNpadButton_A, HidNpadButton_X, HidNpadButton_L, HidNpadButton_R};
- return id < 12 && (held & keys[id]) ? 1 : 0;
+ return id < 12 && (gameHeld & keys[id]) ? 1 : 0;
 }
 static std::vector<char> read(const std::string& p) { std::ifstream f(p, std::ios::binary); return {std::istreambuf_iterator<char>(f), {}}; }
 // Writes to <p>.tmp, then swaps it in (keeping the old file as <p>.previous). A plain rename
 // onto an existing file fails on the Switch, which left every save after the first in .tmp.
 static bool write(const std::string& p, const void* d, size_t n) { return safeWriteFile(p, d, n); }
 
-int main() {
+int main(int argc, char** argv) {
  { std::error_code ec; fs::create_directories("sdmc:/switch/ai1emu/logs", ec); }
+ // --play "<game>": a game shortcut (launch_stub.cpp) starts that game once the library is up.
+ std::string playArg;
+ for (int i = 1; i + 1 < argc; ++i) if (std::string(argv[i]) == "--play") playArg = argv[i + 1];
  appLogStart("AI1 Emu " AI1EMU_VERSION " starting (applet type " + std::to_string(int(appletGetAppletType())) + ")");
  OnlineUpdater updater;
  bool installUpdate = false;
  if (R_FAILED(romfsInit())) { appLog("RomFS failed"); return 3; }
+ { // Game shortcuts (game_shortcut.h) are copies of this launcher; keep the SD card's copy current.
+  auto stub = read("romfs:/launch-stub.nro"), have = read("sdmc:/switch/ai1emu/launch-stub.nro");
+  if (!stub.empty() && stub != have && !write("sdmc:/switch/ai1emu/launch-stub.nro", stub.data(), stub.size())) appLog("Could not copy the shortcut launcher");
+ }
  padConfigureInput(1, HidNpadStyleSet_NpadStandard);
  padInitializeDefault(&padState);
  hidInitializeTouchScreen();
@@ -187,6 +202,7 @@ int main() {
  {
   appLog("Creating library");
   LibraryUI ui(renderer);
+  ui.showNotice();
   appLog("Library created");
   retro_set_environment(environment);
   retro_set_video_refresh(video);
@@ -250,6 +266,7 @@ int main() {
    void* p = retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
    if (n && p && !write(save + ".sav", p, n)) game->toast("Game save could not be written. Check free SD space.", ui::Icon::Info);
   };
+  lan::LanSync wifiSync;
   auto stopGame = [&] {
    if (!game) return;
    game->finish(true);
@@ -262,6 +279,7 @@ int main() {
    if (audio) { SDL_CloseAudioDevice(audio); audio = 0; }
    ui.reloadData();
    ui.select(gamePath);
+   wifiSync.afterGame(root, ui.all, gamePath); // this game's save goes to the PC
   };
   auto launch = [&](const std::string& path, bool resume) -> bool {
    auto platform = detectPlatform(path);
@@ -271,6 +289,8 @@ int main() {
     return false;
    }
    std::string cover = ui.coverFor(path);
+   // A newer save of this game on the PC (played on another device) comes first.
+   if (wifiSync.pcFound() && !wifiSync.busy()) { ui.showLaunching(path); wifiSync.beforeGame(root, path); }
    if (info.core[0]) {
     std::string corePath = "sdmc:/switch/ai1emu/cores/" + std::string(info.core);
     if (!fs::exists(corePath)) { ui.toast("This console's emulator is missing. Install the complete package."); return false; }
@@ -301,7 +321,8 @@ int main() {
    appLog("Launch: " + fs::path(path).filename().string() + " in-process");
    ui.stopStorageScan();
    systemDirectory = root + "system/" + info.slug;
-   coreSaveDirectory = root + "saves/" + info.slug;
+   coreSaveDirectory = profileRoot(root) + "saves/" + info.slug;
+   { std::error_code pec; fs::create_directories(coreSaveDirectory, pec); }
    if (platform == Platform::GBA && fs::exists(root + "gba_bios.bin")) systemDirectory = root;
    rom = read(path);
    appLog("Launch: ROM read, " + std::to_string(rom.size() / 1024) + " KB");
@@ -319,6 +340,7 @@ int main() {
    if (!ram.empty() && ram.size() <= n && retro_get_memory_data(RETRO_MEMORY_SAVE_RAM)) memcpy(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM), ram.data(), ram.size());
    retro_system_av_info av{};
    retro_get_system_av_info(&av);
+   coreFps = av.timing.fps > 1 ? av.timing.fps : 60;
    displayAspect = av.geometry.aspect_ratio > 0 ? av.geometry.aspect_ratio : double(av.geometry.base_width) / av.geometry.base_height;
    SDL_AudioSpec spec{};
    spec.freq = int(av.timing.sample_rate);
@@ -337,9 +359,12 @@ int main() {
    hooks.reset = [] { retro_reset(); };
    hooks.cheatReset = [] { retro_cheat_reset(); };
    hooks.cheatSet = [](unsigned i, bool on, const char* code) { retro_cheat_set(i, on, code); };
+   hooks.importSave = [&](const std::string& file) { if (game) dropSave(file, *game, save, false, persist); };
    SessionOptions opt;
    opt.gameButtons = gameButtonNames();
    opt.setBoost = [](bool on) { boost.set(on); };
+   // AutoTune restarts the emulator for each test; Game Boy games run inside the library here.
+   opt.autotuneNote = "AutoTune isn't available for Game Boy games on Switch yet: they run inside the library, which can't restart itself for each test.";
    game = std::make_unique<GameSession>(renderer, root, path, platform, save, cover, hooks, opt);
    session = game.get();
    if (resume) game->loadSlot(0, true);
@@ -349,9 +374,18 @@ int main() {
    return false;
   };
 
+  // Home Wi-Fi sync with AI1 Emu on a PC (lan_share.h): starts by itself a moment after the
+  // library opens (also after every game, as each emulator returns to the library); Settings >
+  // Library > Get games from your PC runs it now.
+  bool wifiReported = true, wifiAuto = true;
+  auto wifiGames = [&] {
+   if (wifiSync.busy()) { ui.toast("Already syncing with your PC"); return; }
+   wifiSync.start(root, ui.all, true, false); wifiReported = false;
+  };
   while (appletMainLoop()) {
    padUpdate(&padState);
    held = padGetButtons(&padState);
+   gameHeld = session ? remapButtons(session->gameplay(), held) : held;
    uint64_t downRaw = held & ~lastHeld;
    lastHeld = held;
    uint32_t heldBits = padBits(held), downBits = padBits(downRaw);
@@ -364,11 +398,18 @@ int main() {
     if (cmd.type == LibraryUI::Command::Launch) { if (launch(cmd.path, cmd.resume)) goto leave; }
     else if (cmd.type == LibraryUI::Command::Quit) goto leave;
     else if (cmd.type == LibraryUI::Command::Search) { std::string q; if (showKeyboard("Search your games", ui.query, q)) ui.setQuery(q); }
+    else if (cmd.type == LibraryUI::Command::WifiGames) wifiGames();
     else if (cmd.type == LibraryUI::Command::Update) {
      if (updater.phase() == OnlineUpdater::Available) updater.download();
      else if (updater.phase() == OnlineUpdater::Ready) { installUpdate = true; goto leave; }
      else updater.check();
     }
+   }
+   if (!playArg.empty() && libraryFrames >= 2) {
+    std::string play = playArg; playArg.clear();
+    std::error_code pec;
+    if (detectPlatform(play) != Platform::Unknown && fs::is_regular_file(play, pec)) { appLog("Shortcut: " + fs::path(play).filename().string()); if (launch(play, false)) goto leave; }
+    else ui.toast("That game was moved or deleted. Make its shortcut again.");
    }
    if (startupCheckPending && libraryFrames >= 60) { startupCheckPending = false; appLog("Starting automatic update check"); autoCheck(); }
    if (libraryFrames >= 60 && SDL_GetTicks64() - lastAutoTick > 60000) { lastAutoTick = SDL_GetTicks64(); if (autoCheckDue()) { appLog("Starting 5-hour update check"); autoCheck(); } }
@@ -392,7 +433,9 @@ int main() {
     int n = game->framesThisLoop();
     for (int i = 0; i < n; ++i) {
      suppressPresent = i + 1 < n;
+     double started = PerfOverlay::now();
      retro_run();
+     perf.ranFrame((PerfOverlay::now() - started) * 1000);
      game->afterFrame();
      if (++frames % 300 == 0) persist();
     }
@@ -419,11 +462,25 @@ int main() {
    if (cmd.type == LibraryUI::Command::Launch) { if (launch(cmd.path, cmd.resume)) break; }
    else if (cmd.type == LibraryUI::Command::Quit) break;
    else if (cmd.type == LibraryUI::Command::Search) { std::string q; if (showKeyboard("Search your games", ui.query, q)) ui.setQuery(q); }
+   else if (cmd.type == LibraryUI::Command::WifiGames) wifiGames();
    else if (cmd.type == LibraryUI::Command::Update) {
     if (cmd.path == "check") { if (!checkedUpdates) { updater.check(); checkedUpdates = true; } }
     else if (updater.phase() == OnlineUpdater::Available) updater.download();
     else if (updater.phase() == OnlineUpdater::Ready) { installUpdate = true; break; }
     else updater.check();
+   }
+   {
+    if (wifiAuto && libraryFrames >= 120) { wifiAuto = false; wifiSync.start(root, ui.all, true, true); wifiReported = false; }
+    std::string status; bool done = false, quiet = true; int games = 0, saves = 0;
+    if (wifiSync.poll(status, done, games, saves, quiet) && !status.empty()) ui.wifiStatus = status;
+    if (done && !wifiReported) {
+     wifiReported = true;
+     bool look = wifiSync.takeExtrasChanged(); // songs or settings came from the PC
+     if (wifiSync.pcFound()) awards::note(root, "wifi");
+     if (!quiet || games > 0 || saves > 0 || look) ui.toast(ui.wifiStatus);
+     if (games > 0) ui.setGames(scanLibrary(root));
+     if (look) ui.reloadLook(); else if (saves > 0) ui.reloadData();
+    }
    }
    // Covers missing from the SD card download in the background and appear as they land.
    if (!coversStarted && libraryFrames >= 60 && !startupCheckPending && updater.phase() != OnlineUpdater::Checking) { coversStarted = true; appLog("Looking for missing covers"); }

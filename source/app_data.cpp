@@ -38,27 +38,54 @@ void readGameplay(const std::map<std::string, std::string>& kv, GameplaySettings
  g.ffToggle = toInt(kv, "ff_toggle", g.ffToggle, 0, 1) != 0;
  g.rewind = toInt(kv, "rewind", g.rewind, 0, 1) != 0;
  g.screen = toInt(kv, "screen", g.screen, 0, 2);
- #ifdef RETROVERSE_WINDOWS_PREVIEW
  g.look = toInt(kv, "look", g.look, 0, 4);
-#else
- g.look = toInt(kv, "look", g.look, 0, 3);
-#endif
  g.muteFastForward = toInt(kv, "mute_ff", g.muteFastForward, 0, 1) != 0;
  g.volume = toInt(kv, "volume", g.volume, 0, 3);
  g.boost = toInt(kv, "boost", g.boost, 0, 1) != 0;
  g.dsThreaded = toInt(kv, "ds_threaded", g.dsThreaded, 0, 1) != 0;
+ g.stats = toInt(kv, "stats", g.stats, 0, 1) != 0;
+ auto it = kv.find("buttons");
+ if (it != kv.end()) { // "A,B,X,Y,L,R,ZL,ZR,+,-": the player's button for each game button
+  std::array<unsigned char, 10> map{};
+  std::stringstream in(it->second);
+  std::string name;
+  int n = 0;
+  bool ok = true;
+  while (std::getline(in, name, ',')) { int i = remapButtonIndex(name); if (i < 0 || n >= remapButtonCount) { ok = false; break; } map[n++] = (unsigned char)i; }
+  if (ok && n == remapButtonCount) g.buttons = map;
+ }
 }
 std::string writeGameplay(const GameplaySettings& g) {
  std::ostringstream o;
  o << "ff_speed=" << g.ffSpeed << "\nff_toggle=" << g.ffToggle << "\nrewind=" << g.rewind << "\nscreen=" << g.screen
    << "\nlook=" << g.look << "\nmute_ff=" << g.muteFastForward << "\nvolume=" << g.volume << "\nboost=" << g.boost
-   << "\nds_threaded=" << g.dsThreaded << "\n";
+   << "\nds_threaded=" << g.dsThreaded << "\nstats=" << g.stats << "\nbuttons=";
+ for (int i = 0; i < remapButtonCount; ++i) o << (i ? "," : "") << remapButtonName(g.buttons[i]);
+ o << "\n";
  return o.str();
 }
 } // namespace
 
 const float* fastForwardSpeeds() { static const float s[4] = {1.5f, 2.f, 3.f, 4.f}; return s; }
 const char* fastForwardLabel(int i) { static const char* l[4] = {"1.5\xC3\x97", "2\xC3\x97", "3\xC3\x97", "4\xC3\x97"}; return l[std::clamp(i, 0, 3)]; }
+const char* remapButtonName(int i) { static const char* n[10] = {"A", "B", "X", "Y", "L", "R", "ZL", "ZR", "+", "-"}; return i >= 0 && i < 10 ? n[i] : "?"; }
+int remapButtonIndex(const std::string& name) { for (int i = 0; i < remapButtonCount; ++i) if (name == remapButtonName(i)) return i; return -1; }
+bool buttonsRemapped(const GameplaySettings& g) { for (int i = 0; i < remapButtonCount; ++i) if (g.buttons[i] != i) return true; return false; }
+uint64_t remapButtons(const GameplaySettings& g, uint64_t held) {
+ static const int bit[10] = {0, 1, 2, 3, 6, 7, 8, 9, 10, 11};
+ uint64_t all = 0, out = 0;
+ for (int i = 0; i < remapButtonCount; ++i) {
+  all |= 1ull << bit[i];
+  int source = g.buttons[i] < remapButtonCount ? g.buttons[i] : i;
+  if (held & (1ull << bit[source])) out |= 1ull << bit[i];
+ }
+ return (held & ~all) | out;
+}
+void assignButton(GameplaySettings& g, int target, int source) {
+ if (target < 0 || target >= remapButtonCount || source < 0 || source >= remapButtonCount) return;
+ for (int i = 0; i < remapButtonCount; ++i) if (i != target && g.buttons[i] == source) g.buttons[i] = g.buttons[target];
+ g.buttons[target] = (unsigned char)source;
+}
 float volumeScale(int v) { static const float s[4] = {0.f, .5f, .75f, 1.f}; return s[std::clamp(v, 0, 3)]; }
 
 std::string settingsPath(const std::string& root) { return root + "settings.txt"; }
@@ -73,14 +100,43 @@ AppSettings loadSettings(const std::string& root) {
  s.wallpaper = toInt(kv, "wallpaper", s.wallpaper, 0, 1) != 0;
  s.sort = toInt(kv, "sort", s.sort, 0, 3);
  s.tipShown = toInt(kv, "tip_shown", s.tipShown, 0, 1) != 0;
+ s.homeStyle = toInt(kv, "home_style", s.homeStyle, 0, 1);
+ s.lanShare = toInt(kv, "lan_share", s.lanShare, 0, 1) != 0;
+ s.wifiHintShown = toInt(kv, "wifi_hint", s.wifiHintShown, 0, 1) != 0;
+ s.noticeShown = toInt(kv, "notice", s.noticeShown, 0, 1) != 0;
+ s.uiSounds = toInt(kv, "ui_sounds", s.uiSounds, 0, 1) != 0;
+ s.uiSoundVolume = toInt(kv, "ui_sound_volume", s.uiSoundVolume, 0, 2);
+ s.music = toInt(kv, "music", s.music, 0, 1) != 0;
+ s.musicVolume = toInt(kv, "music_volume", s.musicVolume, 0, 2);
+ s.musicInGame = toInt(kv, "music_in_game", s.musicInGame, 0, 1) != 0;
+ s.musicMix = toInt(kv, "music_mix", s.musicMix, 0, 10);
+ s.background = toInt(kv, "background", s.wallpaper ? 1 : 0, 0, 3); // older settings: wallpaper=1 means my picture
+ s.backgroundDim = toInt(kv, "background_dim", s.backgroundDim, 0, 3);
+ s.backgroundBlur = toInt(kv, "background_blur", s.backgroundBlur, 0, 1) != 0;
+ s.textSize = toInt(kv, "text_size", s.textSize, 0, 2);
+ s.highContrast = toInt(kv, "high_contrast", s.highContrast, 0, 1) != 0;
+ s.reduceMotion = toInt(kv, "reduce_motion", s.reduceMotion, 0, 1) != 0;
+ s.syncExtras = toInt(kv, "sync_extras", s.syncExtras, 0, 1) != 0;
+ s.wallpaper = s.background != 0;
  readGameplay(kv, s.gameplay);
  return s;
+}
+
+float gameMixScale(int mix) { return mix <= 5 ? 1.f : float(10 - (mix > 10 ? 10 : mix)) / 5.f; }
+float musicMixScale(int mix) { return mix >= 5 ? 1.f : float(mix < 0 ? 0 : mix) / 5.f; }
+std::string musicMixLabel(int mix) {
+ if (mix <= 0) return "Game only";
+ if (mix >= 10) return "Music only";
+ if (mix == 5) return "Game and music both full";
+ return "Game " + std::to_string(int(gameMixScale(mix) * 100 + .5f)) + "% \xC2\xB7 Music " + std::to_string(int(musicMixScale(mix) * 100 + .5f)) + "%";
 }
 
 bool saveSettings(const std::string& root, const AppSettings& s) {
  std::ostringstream o;
  o << "# AI1 Emu settings\ntheme=" << s.theme << "\naccent=" << s.accent << "\nfont=" << s.font << "\ncorners=" << s.corners
-   << "\nwallpaper=" << s.wallpaper << "\nsort=" << s.sort << "\ntip_shown=" << s.tipShown << "\n" << writeGameplay(s.gameplay);
+   << "\nwallpaper=" << s.wallpaper << "\nsort=" << s.sort << "\ntip_shown=" << s.tipShown << "\nhome_style=" << s.homeStyle << "\nlan_share=" << s.lanShare << "\nwifi_hint=" << s.wifiHintShown << "\nnotice=" << s.noticeShown << "\nui_sounds=" << s.uiSounds << "\nui_sound_volume=" << s.uiSoundVolume << "\nmusic=" << s.music << "\nmusic_volume=" << s.musicVolume << "\nmusic_in_game=" << s.musicInGame << "\nmusic_mix=" << s.musicMix
+   << "\nbackground=" << s.background << "\nbackground_dim=" << s.backgroundDim << "\nbackground_blur=" << s.backgroundBlur << "\ntext_size=" << s.textSize
+   << "\nhigh_contrast=" << s.highContrast << "\nreduce_motion=" << s.reduceMotion << "\nsync_extras=" << s.syncExtras << "\n" << writeGameplay(s.gameplay);
  return writeAtomic(settingsPath(root), o.str());
 }
 
@@ -122,6 +178,13 @@ ui::Theme resolveTheme(const AppSettings& s) {
  if (s.theme == "custom") { t.id = "custom"; t.name = "My theme"; }
  SDL_Color accent;
  if (!s.accent.empty() && ui::parseHex(s.accent, accent)) { t.acc = accent; t.accText = ui::onColor(accent); }
+ if (s.highContrast) { // stronger text, outlines and buttons; the same colours otherwise
+  t.text = t.dark ? SDL_Color{255, 255, 255, 255} : SDL_Color{0, 0, 0, 255};
+  t.muted = ui::mix(t.muted, t.text, .6f);
+  t.line = ui::mix(t.line, t.text, .45f);
+  t.surf2 = ui::mix(t.surf2, t.text, .12f);
+  t.btnText = ui::onColor(t.btn);
+ }
  return t;
 }
 
@@ -176,7 +239,7 @@ std::string wallpaperPath(const std::string& root) { return root + "themes/wallp
 // history.txt: one line per game, "<last played>\t<seconds>\t<path>".
 std::map<std::string, PlayRecord> loadHistory(const std::string& root) {
  std::map<std::string, PlayRecord> out;
- std::ifstream in(root + "history.txt");
+ std::ifstream in(profileRoot(root) + "history.txt");
  std::string line;
  while (std::getline(in, line)) {
   if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -194,12 +257,12 @@ void recordSession(const std::string& root, const std::string& game, long long s
  r.seconds += std::max(0LL, seconds);
  std::ostringstream o;
  for (auto& h : history) o << h.second.lastPlayed << '\t' << h.second.seconds << '\t' << h.first << '\n';
- writeAtomic(root + "history.txt", o.str());
+ writeAtomic(profileRoot(root) + "history.txt", o.str());
 }
 
 std::set<std::string> loadFavorites(const std::string& root) {
  std::set<std::string> out;
- std::ifstream in(root + "favorites.txt");
+ std::ifstream in(profileRoot(root) + "favorites.txt");
  std::string line;
  while (std::getline(in, line)) { if (!line.empty() && line.back() == '\r') line.pop_back(); if (!line.empty()) out.insert(line); }
  return out;
@@ -207,7 +270,7 @@ std::set<std::string> loadFavorites(const std::string& root) {
 bool saveFavorites(const std::string& root, const std::set<std::string>& favorites) {
  std::string content;
  for (auto& f : favorites) content += f + "\n";
- return writeAtomic(root + "favorites.txt", content);
+ return writeAtomic(profileRoot(root) + "favorites.txt", content);
 }
 
 std::string formatPlaytime(long long s, bool shortForm) {

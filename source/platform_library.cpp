@@ -14,6 +14,7 @@
 #include <map>
 #include <array>
 #include <tuple>
+#include <mutex>
 namespace fs=std::filesystem;
 const std::vector<PlatformInfo>& platforms(){static const std::vector<PlatformInfo> entries={
  {Platform::GBA,"gba","Game Boy Advance","GBA",""},{Platform::GB,"gb","Game Boy","GB",""},{Platform::GBC,"gbc","Game Boy Color","GBC",""},
@@ -258,14 +259,43 @@ std::vector<std::string> scanLibrary(const std::string& root){
  std::vector<std::string> result;for(auto& game:all)if(!hidden[game])result.push_back(game);return result;
 }
 std::vector<std::string> filterLibrary(const std::vector<std::string>& all,int category){if(category<=0)return all;std::vector<std::string> out;for(auto& p:all)if(int(detectPlatform(p))==category-1)out.push_back(p);return out;}
-std::string gameSavePrefix(const std::string& root,const std::string& game){
+namespace{
+// activePlayer is read often (every save path): remembered until profiles/active.txt changes.
+// setActivePlayer updates it directly, since file times can be too coarse to show a quick change.
+std::mutex playerLock;std::map<std::string,std::pair<long long,int>> playerCache;
+long long activeStamp(const std::string& root){std::error_code ec;auto t=fs::last_write_time(fs::u8path(root+"profiles/active.txt"),ec);return ec?-1:(long long)t.time_since_epoch().count();}
+}
+int activePlayer(const std::string& root){
+ auto& lock=playerLock;auto& cache=playerCache;
+ fs::path file=fs::u8path(root+"profiles/active.txt");
+ long long when=activeStamp(root);
+ {std::lock_guard<std::mutex> l(lock);auto it=cache.find(root);if(it!=cache.end()&&it->second.first==when)return it->second.second;}
+ int player=0;
+ if(when!=-1){std::ifstream in(file);int n=0;if(in>>n&&n>=1&&n<=maxPlayers)player=n-1;}
+ std::lock_guard<std::mutex> l(lock);cache[root]={when,player};return player;
+}
+bool setActivePlayer(const std::string& root,int player){
+ if(player<0||player>=maxPlayers)return false;
+ std::error_code ec;fs::create_directories(fs::u8path(playerRoot(root,player)+"saves"),ec);fs::create_directories(fs::u8path(root+"profiles"),ec);
+ std::string tmp=root+"profiles/active.txt.tmp";
+ {std::ofstream out(fs::u8path(tmp),std::ios::trunc);if(!(out<<player+1<<"\n"))return false;}
+ fs::rename(fs::u8path(tmp),fs::u8path(root+"profiles/active.txt"),ec);
+ if(ec)return false;
+ std::lock_guard<std::mutex> l(playerLock);playerCache[root]={activeStamp(root),player};
+ return true;
+}
+std::string playerRoot(const std::string& root,int player){return player<=0||player>=maxPlayers?root:root+"profiles/player"+std::to_string(player+1)+"/";}
+std::string profileRoot(const std::string& root){return playerRoot(root,activePlayer(root));}
+std::string playerName(int player){return "Player "+std::to_string(player+1);}
+std::string gameSavePrefix(const std::string& root,const std::string& game){return gameSavePrefixIn(root,profileRoot(root),game);}
+std::string gameSavePrefixIn(const std::string& root,const std::string& saveRoot,const std::string& game){
  auto p=detectPlatform(game);std::string file=fs::path(game).filename().string(),legacy=root+"saves/"+file;
- if(p==Platform::GBA&&fs::path(game).parent_path().lexically_normal()==fs::path(root+"roms").lexically_normal()){for(const char* suffix:{".sav",".state",".lastplayed"})if(fs::exists(legacy+suffix))return legacy;}
+ if(saveRoot==root&&p==Platform::GBA&&fs::path(game).parent_path().lexically_normal()==fs::path(root+"roms").lexically_normal()){for(const char* suffix:{".sav",".state",".lastplayed"})if(fs::exists(legacy+suffix))return legacy;}
  // Relative path disambiguates identical filenames in different game folders.
  std::error_code error;std::string relative=fs::relative(game,root+"roms",error).generic_string();if(error)relative=game;
  uint64_t hash=14695981039346656037ULL;for(unsigned char c:relative){hash^=c;hash*=1099511628211ULL;}
  std::ostringstream suffix;suffix<<std::hex<<std::setw(16)<<std::setfill('0')<<hash;
- return root+"saves/"+platformInfo(p).slug+"/"+file+"."+suffix.str();
+ return saveRoot+"saves/"+platformInfo(p).slug+"/"+file+"."+suffix.str();
 }
 bool isDualScreen(Platform p){return p==Platform::DS||p==Platform::DSi;}
 bool needsFullMemory(Platform p){return isDualScreen(p)||p==Platform::N64||p==Platform::N3DS;}
