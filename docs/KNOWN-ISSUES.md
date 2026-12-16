@@ -31,14 +31,20 @@ means nobody has checked it on a Switch yet.
   up to 2 letters, then by partial names when only one cover fits. A wrong match is
   possible in rare cases; naming the cover exactly like the ROM file always wins.
   Pictures whose shape differs from the tile are shown whole over a dimmed copy (0.5.17).
-- **Full-memory mode is required for DS, DSi, N64 and 3DS.** Open AI1 Emu as an
+- **Full-memory mode is required for DS, N64 and 3DS.** Open AI1 Emu as an
   application (a forwarder, or hold R while starting a game), not from the album.
 - **Covers are matched by file name.** Missing covers are downloaded from
-  libretro-thumbnails. A game whose file name does not match the No-Intro name gets no
+  libretro-thumbnails. Covers stored there as links to another picture are followed, and
+  when the full name is missing a simpler one is tried: extra tags dropped
+  (`Paper Mario (USA) (LodgeNet)` → `Paper Mario (USA)`), then only the first region
+  (`(USA, Canada)` → `(USA)`). DS, 3DS (`.3ds`/`.cci`), GameCube and Wii games are then
+  looked up on GameTDB by the ID stored in the game file (`.cia` files and Wii U are not
+  read). A game that still has no match, such as a ROM hack, gets no
   cover, and AI1 Emu writes `<name>.none` in `artwork-cache/<console>/` so it does not
-  ask again. Delete that file to retry, or put your own picture in `covers/<console>/`.
+  ask again (notes from versions before this change are asked once more). Delete that
+  file to retry, or put your own picture in `covers/<console>/`.
 - **Automatic update checks** run when the app opens and every 5 hours while it is open.
-  DS, DSi, N64, NES, SNES, Genesis and 3DS run as separate programs, so no check happens
+  DS, N64, NES, SNES, Genesis and 3DS run as separate programs, so no check happens
   while those games are running; one runs on return if 5 hours have passed. A found
   update is announced and nothing installs without pressing the button.
 - **Duplicate detection** compares games over 64 MB at 32 sample points instead of
@@ -49,8 +55,8 @@ means nobody has checked it on a Switch yet.
   writes a sys-clk profile with CPU 1785 MHz and memory 1600 MHz. These are within
   Nintendo's own limits but use more battery and run warmer. Its effect is **not yet
   measured** in a controlled before/after test.
-- **Screenshots in the README** are 0.5.17 captures from the Windows preview with
-  placeholder homebrew titles; they show no cover art and no Switch hardware.
+- **Screenshots in the README** are captures of development build 0.5.29 on Windows (2026-12-16) with a
+  demo library of homebrew titles and sample play data; they show no Switch or Android hardware.
 
 ## Nintendo 3DS (Dekopon v3.0.0-RC1, unmodified release)
 
@@ -76,15 +82,15 @@ means nobody has checked it on a Switch yet.
 - Some games need system files from your own 3DS (for example shared fonts). None are
   included.
 
-## Nintendo DS / DSi (melonDS)
+## Nintendo DS (melonDS)
 
 - **Sound is stretched** (slightly lower pitch) while a game runs below full speed, so it
   stays continuous instead of cutting out.
 - **No rewind**; fast forward is in the menu only (the sticks move the touch cursor).
 - **One crash during play** was logged on 2026-11-24 with a build that predated the
   0.5.7 build fix. It has not been reproduced since; the cause is not confirmed.
-- **DSi is experimental**: your own BIOS, firmware and NAND are required, and save
-  states are unsupported.
+- **DSi was removed in 0.5.29.** DSi-only games (which need DSi firmware and NAND) are
+  no longer listed; DSi-enhanced games play as DS games.
 
 ## Nintendo 64 (Mupen64Plus-Next)
 

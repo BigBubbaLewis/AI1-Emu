@@ -1,43 +1,43 @@
 <p align="center"><img src="docs/images/banner.svg" alt="AI1 Emu — All In 1 Emulator" width="100%"></p>
 
-<p align="center"><strong>Your retro library. One place to play.</strong><br>A controller-and-touch homebrew frontend for Nintendo Switch.</p>
+<p align="center"><strong>Your retro library. One place to play.</strong><br>A controller-and-touch game library and emulator frontend for Nintendo Switch homebrew, Windows, Linux and Android.</p>
 
-<p align="center"><a href="https://ai1emu-updates.freegamez.workers.dev/">Downloads</a> · <a href="#install">Install</a> · <a href="#systems">Systems</a> · <a href="CONTRIBUTING.md">Contribute</a></p>
+<p align="center"><a href="#download">Download</a> · <a href="#install">Install</a> · <a href="#systems">Systems</a> · <a href="docs/IN-DEVELOPMENT.md">In development</a> · <a href="CONTRIBUTING.md">Contribute</a></p>
 
-<p align="center"><img alt="Stable channel 0.3.5" src="https://img.shields.io/badge/stable-0.3.5-2018ca"> <img alt="UI preview 0.4.0" src="https://img.shields.io/badge/UI_preview-0.4.0-e3fa3d"> <img alt="Switch homebrew" src="https://img.shields.io/badge/platform-Switch_homebrew-ed35a2"></p>
+<p align="center"><img alt="Switch stable 0.3.5" src="https://img.shields.io/badge/Switch_stable-0.3.5-2018ca"> <img alt="Switch preview 0.5.4" src="https://img.shields.io/badge/Switch_preview-0.5.4-e3fa3d"> <img alt="PC preview 0.5.28" src="https://img.shields.io/badge/Windows_%2F_Linux_preview-0.5.28-0b8f6a"> <img alt="Android in development" src="https://img.shields.io/badge/Android-in_development-777777"></p>
 
-AI1 Emu brings a Home screen that picks up where you left off, a searchable library with favourites, themes you can make your own, and an in-game menu with save slots, rewind, fast forward and cheats. Gameplay works offline. Optional Windows artwork tools and in-app updates help keep your library ready to play.
+AI1 Emu puts all your games in one place: a Home screen that picks up where you left off, a searchable library with box art and favourites, themes you can make your own, and an in-game menu with save slots, rewind, fast forward and cheats. Gameplay works offline. Bring your own legally obtained games.
 
-## See the interface
+## See it
 
-<img src="docs/images/home.png" alt="Actual v0.5.17 Home screen from the Windows UI preview" width="100%">
+<img src="docs/images/home.png" alt="AI1 Emu Home screen, development build 0.5.29 on Windows" width="100%">
 
-<details><summary>Library, in-game menu, themes and controls</summary>
+<details><summary>More screens: library, game menu, achievements, themes, controls</summary>
 
-<img src="docs/images/library.png" alt="Actual v0.5.17 Library screen from the Windows UI preview" width="100%">
-<img src="docs/images/game-menu.png" alt="Actual v0.5.17 in-game menu, Save state page, from the Windows UI preview" width="100%">
-<img src="docs/images/game-menu-speed.png" alt="Actual v0.5.17 in-game menu, Speed page, from the Windows UI preview" width="100%">
-<img src="docs/images/settings.png" alt="Actual v0.5.17 Themes settings from the Windows UI preview" width="100%">
-<img src="docs/images/home-black.png" alt="Actual v0.5.17 Home screen in the Black theme from the Windows UI preview" width="100%">
-<img src="docs/images/controls.png" alt="Actual v0.5.17 Controls screen from the Windows UI preview" width="100%">
+<img src="docs/images/library.png" alt="Library screen" width="100%">
+<img src="docs/images/game-menu.png" alt="In-game menu, Save state page" width="100%">
+<img src="docs/images/game-menu-speed.png" alt="In-game menu, Speed page" width="100%">
+<img src="docs/images/achievements.png" alt="Settings, Achievements page" width="100%">
+<img src="docs/images/settings.png" alt="Settings, Themes page" width="100%">
+<img src="docs/images/home-black.png" alt="Home screen in the Black theme" width="100%">
+<img src="docs/images/controls.png" alt="Settings, Controls page" width="100%">
 
 </details>
 
-These captures come from test build 0.5.17 running in the Windows preview (captured 2026-11-25 with `AI1Emu-Preview.exe --capture`), which uses the app's shared SDL2 drawing code. The library holds placeholder files named after free homebrew titles, with no cover art; play times are sample data. The preview does not emulate games: the in-game picture is generated. See the [v0.5 notes](docs/V0.5.0.md) and [known issues](docs/KNOWN-ISSUES.md).
+These are real captures of development build 0.5.29 on Windows 11 (captured 2026-12-16 with `AI1Emu.exe --capture`, the app's built-in screenshot tour, which draws every screen with the same code the app uses). They show the **Night** theme with the **Big picture** Home style; the alternate Home shot is the **Black** theme. The library is a demo: placeholder files named after independent homebrew games, with their box art from [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) (Old Towers, Micro Mages, Thunder Paw, Miniplanets, World Reborn, Supercooked!, Life on Mars, L'Abbaye des Morts, Alter Ego, Blockage, Broken Circle, Puzzli; the artwork belongs to their makers). Play times, favourites and achievements come from sample data, and the in-game picture is generated by the tour, not a real game.
 
 ## Download
 
-| Channel | Download | Status |
-| --- | --- | --- |
-| Stable 0.3.5 | [Complete Switch package](https://ai1emu-updates.freegamez.workers.dev/releases/0.3.5/AI1-Emu-v0.3.5-Switch-Package.zip) | Existing multi-console release |
-| UI preview 0.4.0 | [Complete Switch package](https://ai1emu-updates.freegamez.workers.dev/releases/0.4.0/AI1-Emu-v0.4.0-Switch-Package.zip) | Five-tab interface, compiled and host-tested, physical Switch validation pending |
-| Source | [Published v0.4.0 source archive](https://ai1emu-updates.freegamez.workers.dev/source/0.4.0/AI1-Emu-v0.4.0-Corresponding-Source.tar.gz) | App, cores, notices, artwork tools and update service |
+| Platform | Version | Download | Status |
+| --- | --- | --- | --- |
+| Nintendo Switch | 0.3.5 stable | [Switch package](https://ai1emu-updates.freegamez.workers.dev/releases/0.3.5/AI1-Emu-v0.3.5-Switch-Package.zip) | The current stable release; the in-app updater offers this version |
+| Nintendo Switch | 0.5.4 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.4-preview) | Pre-release with the v0.5 interface and online cheats |
+| Windows 10/11 (64-bit) | 0.5.28 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.28) | Pre-release |
+| Linux (x86_64) | 0.5.28 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.28) | Pre-release; needs glibc 2.38 or newer and libcurl |
+| Android | — | Not published yet | In development; so far tried on one device, an Anbernic RG505 |
+| Source | 0.5.4 | [Source archive](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.4-preview) (in the release) | Older source and packages (0.3.x, 0.4.0) are on the [download site](https://ai1emu-updates.freegamez.workers.dev/) |
 
-Use the complete package for a fresh installation. The standard in-app update channel remains on 0.3.5. Downloads are currently hosted on Cloudflare.
-
-The v0.5 builds described below (latest: test build 0.5.17) are on a private test channel and are not a public release yet. See [known issues](docs/KNOWN-ISSUES.md).
-
-**PC previews ([0.5.28](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.28), pre-release):** [Windows 10/11 (64-bit)](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.28) and [Linux (x86_64)](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.28) play GBA, GB, GBC, NES, SNES, Genesis, Master System, Game Gear, Sega CD, PlayStation, DS, N64 and (experimental) PSP games with the same library and in-game menu, and open 3DS games in a bundled copy of the Azahar emulator, GameCube and Wii games in a bundled Dolphin, and PS2 games in a bundled PCSX2 (your own PS2 BIOS is needed), and Wii U games in a bundled Cemu. Sega CD and PlayStation are only checked with test programs; DS, 3DS and N64 have scripted checks on one Windows PC (three N64 games held 60 fps there) and DS and N64 ran below full speed in Linux tests under WSL (no hands-on play yet). PSP is checked only with PPSSPP's GPU test programs, one GameCube game booted, and Wii, PS2 and Wii U games have not been tested. They are not Switch builds or stable releases. From now on every platform's downloads (Switch, Windows, Linux and Android) are published in [this repository's Releases](https://github.com/BigBubbaLewis/AI1-Emu/releases); PC previews up to 0.5.28 stay downloadable in the archived [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases).
+Previews are for trying new things and may have bugs; the stable release is the safe choice on Switch. Switch test builds after 0.5.4 go to a private test channel. Version 0.5.29, on this branch, is in development and not released on any platform yet: see [what's in it](docs/IN-DEVELOPMENT.md) and the [known issues](docs/KNOWN-ISSUES.md). From now on, new downloads for every platform will be published in [this repository's Releases](https://github.com/BigBubbaLewis/AI1-Emu/releases); PC previews up to 0.5.28 stay in the archived [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases).
 
 ## Install
 
@@ -55,7 +55,7 @@ SD:/switch/ai1emu/
 ├── roms/
 │   ├── gba/   gb/   gbc/   nes/   snes/
 │   ├── genesis/   sms/   gg/
-│   └── nds/   dsi/   n64/   3ds/
+│   └── nds/   n64/   3ds/
 ├── covers/
 ├── artwork-cache/
 ├── saves/
@@ -63,6 +63,16 @@ SD:/switch/ai1emu/
 ```
 
 The app creates console folders at startup. The package's `PC-tools` folder is for Windows. Run the self-contained DBI cover CMD with DBI's MTP responder open to prepare artwork. Cover availability varies by game and filename. Custom images go under `covers/<console>/` with the same basename as the ROM, including accents and version numbers.
+
+### Windows and Linux
+
+1. Download the Windows `.zip` or Linux `.tar.gz` and extract it anywhere.
+2. Run `AI1Emu.exe` (Windows) or `./ai1emu` (Linux).
+3. Put games in `data\roms\<console>\` beside the app on Windows, or `~/.local/share/ai1emu/data/roms/<console>/` on Linux, or choose **Settings → Library → Add a game folder** to use a folder you already have.
+
+**Updating (0.5.29 and later):** **Settings → Updates → Check for updates** finds a newer Windows or Linux version among this repository's releases, downloads it, checks it against the release's `SHA256SUMS.txt` and installs it over the app, then restarts. The `data` folder (games, saves, settings) and the Azahar and Cemu settings folders are never replaced; the files an update replaces are kept in `update-previous`. No PC version has been published here with it yet, so for now it reports that you have the newest version. 0.5.28 and earlier: download the new version and keep your `data` folder.
+
+More about the PC versions, how they were tested and how to build them: [PC previews](docs/PC-PREVIEWS.md) and [DS, 3DS and more on PC](docs/DESKTOP-3DS.md).
 
 ## Systems
 
@@ -76,16 +86,21 @@ These systems have emulator integrations. Compatibility and speed depend on the 
 | SNES | Snes9x | `.sfc`, `.smc` | Some enhancement-chip games need user-supplied data |
 | Genesis / Mega Drive | Genesis Plus GX | `.md`, `.gen`, `.smd`, supported `.bin` | Cartridge systems |
 | Master System / Game Gear | Genesis Plus GX | `.sms`, `.gg` | Cartridge systems |
-| Nintendo DS | melonDS | `.nds` | Owner-reported gameplay, game-specific audio/performance issues remain |
-| Nintendo DSi | melonDS | `.dsi`, DSi-only `.nds` | Experimental, own firmware/NAND required, states unsupported |
-| Nintendo 64 (Switch, PC previews) | Mupen64Plus-Next | `.z64`, `.v64`, `.n64` | Experimental, Switch hardware performance unverified. On PC: OpenGL 3.3, arrows = analog stick, I J K L = C buttons |
-| Nintendo 3DS (test build 0.5.2+) | Dekopon v3.0.0-RC1 (unmodified release) | decrypted `.3ds`, `.cci`, `.cxi`, `.zcci`, `.zcxi` | Experimental, owner-reported gameplay; uses Dekopon's own menu and returns to Homebrew Menu on quit. Games in `/switch/dekopon/roms/` are listed too |
+| Nintendo DS (Switch, PC previews) | melonDS | `.nds` | Owner-reported gameplay on Switch, game-specific audio/performance issues remain. On PC the mouse is the stylus; two games booted on Windows at full speed, Linux under WSL ran below full speed ([checks](docs/DESKTOP-3DS.md)) |
+| Nintendo 64 (Switch, PC previews) | Mupen64Plus-Next | `.z64`, `.v64`, `.n64` | Experimental, Switch hardware performance unverified. On PC: OpenGL 3.3 graphics, arrows = analog stick, I J K L = C buttons; three games held 60 fps in a Windows test ([checks](docs/DESKTOP-3DS.md#n64-mupen64plus-next)) |
+| Sega CD / Mega-CD (Switch test build, PC previews) | Genesis Plus GX | `.cue` with its `.bin` tracks, `.iso`, `.chd` in `roms/segacd/` | New, unverified: own BIOS required in `system/segacd/` (`bios_CD_U.bin`, `bios_CD_E.bin` or `bios_CD_J.bin`). Only the missing-BIOS message has been checked |
+| PlayStation (Switch test build, PC previews) | PCSX ReARMed | `.cue` with its `.bin` tracks, `.chd` in `roms/ps1/`, `.pbp` | New, unverified on Switch: runs without a BIOS (HLE); own `scph5501.bin` in `system/ps1/` improves compatibility. ZL/ZR are L2/R2, so quick save/load add Minus. Checked on Windows and Linux with a self-written test program only |
+| Sony PSP (PC previews, 0.5.25+; Android preview in development) | PPSSPP 1.20.4 | `.iso`, `.cso`, `.pbp` in `roms/psp/` | Experimental: OpenGL graphics, I J K L = analog stick. Checked on Windows and Linux with PPSSPP's own GPU test programs only, no game ([details](docs/DESKTOP-3DS.md#psp-ppsspp-experimental)). On Android (in development) it uses the same runner with OpenGL ES 3 and touch controls (D-pad and stick); built and installed on an Anbernic RG505 but no PSP game tried yet. Not on Switch yet |
+| GameCube / Wii (PC previews, 0.5.25+) | Dolphin 2609b (bundled, unmodified) | `.iso`, `.gcm`, `.gcz`, `.ciso`, `.rvz`, `.wia`, `.wbfs`, `.wad` in `roms/gc/`, `roms/wii/` | Opens in Dolphin's own window. One GameCube game booted on Windows; Wii not tried ([details](docs/DESKTOP-3DS.md#gamecube-and-wii-dolphin-ps2-pcsx2-wii-u-cemu)) |
+| Nintendo Wii U (PC previews, next preview) | Cemu 2.6 (bundled, unmodified) | `.wua`, `.wud`, `.wux`, extracted games (`code/*.rpx`) in `roms/wiiu/` | Opens in Cemu's own window. Encrypted `.wud` / `.wux` need `keys.txt` from your own console. No Wii U game has been tested ([details](docs/DESKTOP-3DS.md#gamecube-and-wii-dolphin-ps2-pcsx2-wii-u-cemu)) |
+| PlayStation 2 (PC previews, 0.5.25+) | PCSX2 v2.8.2 (bundled, unmodified) | `.iso`, `.chd`, `.cso` in `roms/ps2/` | Opens in PCSX2's own window; needs a BIOS from your own PS2. No PS2 game has been tested |
+| Nintendo 3DS | Switch: Dekopon v3.0.0-RC1 (unmodified release). Windows 0.5.29 and Android (in development): Azahar's official libretro core, unmodified. Linux and PC previews up to 0.5.28: the bundled Azahar 2127.1.1 app | decrypted `.3ds`, `.cci`, `.cxi`, `.zcci`, `.zcxi` | **Switch:** experimental, owner-reported gameplay; Dekopon's own menu, returns to Homebrew Menu on quit; games in `/switch/dekopon/roms/` are listed too. **Windows (in development):** plays inside AI1 Emu with the in-game menu, save states, shortcuts and AutoTune; the mouse is the touch screen; saves from the Azahar app are copied over once and the app's own folder is left as it was. The owner has played Ocarina of Time 3D this way; a garbled menu picture is fixed in the code but not yet retried. **Android (in development):** owner report: Majora's Mask 3D runs on an Anbernic RG505. **PC previews up to 0.5.28:** 3DS games open in the bundled Azahar app; the owner reports Majora's Mask 3D runs very well on Windows, with a few stutters while starting ([details](docs/DESKTOP-3DS.md)) |
 
-PS1 and PSP remain research topics. See [system documentation](docs/V0.3-SUPPORT.md), [N64 notes](docs/V0.3.3-N64.md) and [v0.4.0 validation](docs/V0.4.0-INTEGRATION.md) for firmware and integration details. Earlier version notes are historical records.
+PSP now runs in the PC builds through the GPU-rendering (OpenGL) runner that N64 uses; a Switch build of PPSSPP has not been made or tried yet. GameCube, Wii and PS2 are PC-only and are not planned for Switch. Every row is an integration in the source; how much each one has been tried is in its last column. See [system documentation](docs/V0.3-SUPPORT.md), [N64 notes](docs/V0.3.3-N64.md) and [v0.4.0 validation](docs/V0.4.0-INTEGRATION.md) for firmware and integration details. Earlier version notes are historical records.
 
 ## Controls and saves
 
-These are the v0.5.0 controls. Earlier releases use the v0.4 layout described in their notes.
+These are the v0.5 controls on Switch (and with a controller on Android). Earlier releases use the v0.4 layout described in their notes.
 
 | Action | Library control |
 | --- | --- |
@@ -102,13 +117,38 @@ These are the v0.5.0 controls. Earlier releases use the v0.4 layout described in
 | Action | In-game control |
 | --- | --- |
 | Open the menu (save slots, rewind, speed, cheats, display, quit) | + and − together, or tap the top-right corner |
-| Quick save / quick load (Slot 1) | ZR / ZL (N64: hold − as well) |
+| Quick save / quick load (Slot 1) | ZR / ZL (N64 and PS1: hold − as well) |
 | Fast forward | R3 (hold or toggle) |
 | Rewind | Hold L3 (not on DS or N64) |
+
+**Windows and Linux.** Keys: arrows to move, Enter = A, Esc = B (back), Q / E = L / R, 1 / 2 = ZL / ZR, = and − = + and −, 3 / 4 = stick clicks, F11 = fullscreen, F3 in a game = speed overlay. Controllers use their own buttons. On-screen hints switch between key names and button names as you use them.
+
+| Open the game menu on PC | 0.5.29 (in development) | 0.5.28 and earlier |
+| --- | --- | --- |
+| Keyboard | **Esc** (Tab also works). In the menu, Esc goes back | Tab, or = and − together |
+| Controller | The **Home** button (Xbox / PlayStation button), or Start and Back together | Start and Back together |
+
+In 0.5.29 Esc, Tab and the Home button open the menu without pressing any button in the game; Start and Back together still also reach the game, as before. On Windows the Xbox button can also open the Xbox Game Bar; switch that off in Windows Settings → Gaming → Game Bar if it gets in the way. The new keys are compiled and built for Windows, but not yet tried with a keyboard or controller in a game.
 
 DS provides side-by-side, stacked and focused layouts, bottom-screen touch and docked virtual touch. Choosing **Save and quit** writes an automatic save, and **Resume** on Home continues from it.
 
 Normal saves, save-state slots (with pictures), cheats and per-game settings live in the app's data folder, separated by console and game. Back up `saves/` before changing cores or moving ROM paths. State compatibility across core revisions is not guaranteed.
+
+## Home Wi-Fi sync (in development)
+
+AI1 Emu on your PC can share its games and keep saves the same on your Switch, Android devices and other PCs over your home Wi-Fi, without accounts or a server. Games go both ways: each device gets the PC's games and sends the PC its own (0.5.29, host-tested only). Devices pair with a 6-digit code, and a replaced save is always kept as a backup. Tried once between a Windows PC and an Anbernic RG505; not yet with a Switch. How to set it up and its limits: [Home Wi-Fi sync](docs/WIFI-SYNC.md).
+
+## What's coming (in development, 0.5.29)
+
+- **Built-in 3DS on Windows**, with the full in-game menu (see Systems).
+- **Esc / Home button opens the game menu on PC** (see Controls).
+- **Game shortcuts**: put a game on the Windows desktop and Start menu, the Android home screen, or a Linux menu; on Switch, a launcher for your NRO forwarder tool.
+- **Players 1–4**, each with their own saves, play time, favourites and achievements.
+- **Achievements**: 15 for every console, earned from what AI1 Emu sees (it never reads a game's memory).
+- **AI1 AutoTune**: measures a game on your device and recommends settings.
+- **Restore save**, **changing buttons**, **music while you play**, **wallpapers** and **accessibility** settings.
+
+Most of these are compiled and host-tested only, not yet tried on a device. Each one's status is in [In development: 0.5.29](docs/IN-DEVELOPMENT.md).
 
 ## Build and contribute
 
@@ -124,31 +164,7 @@ The main output is `AI1Emu.nro`. Companion NROs are generated under `build/switc
 
 The v0.5.0 app and all five companion NROs compile with devkitA64 GCC 16.1.0, and the host checks pass (`bash scripts/run-host-tests.sh`). Gameplay on a Switch has not been verified for v0.5.0; later test builds have owner-reported gameplay (see [known issues](docs/KNOWN-ISSUES.md)). Since 0.5.1 an optional **Performance boost** (off by default) raises the CPU to 1785 MHz, Nintendo's own maximum; since 0.5.13 it also applies to 3DS through a sys-clk profile (CPU 1785 MHz, memory 1600 MHz). Nothing runs above Nintendo's clock limits.
 
-### Linux preview
-
-A Linux build plays GBA, GB, GBC (mGBA), NES (FCEUmm), SNES (Snes9x) and Genesis, Master System and Game Gear (Genesis Plus GX) games with the same library and in-game menu, using keyboard, mouse or game controllers. Sega CD, PlayStation, DS and N64 also play, and 3DS games open in a bundled Azahar; DSi is not in the Linux build. A [Windows preview](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.24) with the same consoles is built from the AI1-Emu-Linux repository. As on Switch, each emulator is a separate runner program (`source/core_runner.cpp` linked with one core), so cores with different licenses are never linked together. Package it on Linux or WSL with `sudo apt install build-essential cmake rsync libsdl2-dev libcurl4-openssl-dev` (Ubuntu) and
-
-```sh
-bash scripts/build-linux-desktop.sh
-```
-
-It writes `build/linux-desktop/AI1-Emu-v<version>-Linux-Preview-x86_64.tar.gz`; extract it and run `./ai1emu`. The 0.5.17 package is published as a preview pre-release (not a stable release) in the [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.17-linux-preview.4); it needs glibc 2.38 or newer and libcurl. Games go in `~/.local/share/ai1emu/data/roms/<console>/`, where saves and settings are kept too. In a game, Tab (or = and − together) opens the menu.
-
-Desktop additions in the Linux build:
-
-- **Keyboard hints**: on-screen button hints show keys (Enter, Esc, Q/E, Tab) while you use the keyboard, and controller buttons once a controller is used. Controllers are detected when plugged in.
-- **Fullscreen**: F11 or `./ai1emu --fullscreen`, remembered between sessions. The mouse pointer hides while idle.
-- **Portable mode**: create an empty file named `portable` next to `ai1emu` to keep all data in `userdata/` beside the app.
-- **More game folders**: drag a folder (another drive, a shared folder) onto the library window to add it; folders are listed in `game-folders.txt` in the data folder, and F5 rescans.
-- **Box art**: missing covers download in the background from libretro-thumbnails (see Network use).
-- **Play time per console** on the About page, **theme files** (`*.theme` files in `themes/`, made with the theme editor or shared by others, appear as choices, up to four) and **automatic save backups** (the last 10 different `.sav` files are kept in `<save>.backups/` when a game closes; restoring is by copying a file back for now).
-- **Performance overlay**: F3 in a game shows frames shown per second, emulation speed, milliseconds per emulated frame, CPU use and memory. GPU load is not shown because Linux has no portable source for it.
-- **Crisp look**: a fifth display look that scales pixels to a whole multiple first and then smoothly to the screen, so every pixel is the same size at any window size.
-- **Smoother play**: frames are timed against the audio queue, and when a core changes its sample rate mid-game (mGBA does this in Pokémon Emerald, 32768 to 65536 Hz) sound is converted to the open device's rate instead of piling up and being cut. `AI1EMU_PACING=vsync` uses vsync pacing instead.
-
-Testing of the 0.5.17 package (built on Ubuntu 24.04 under WSL2; needs glibc 2.38 or newer), under WSLg only: the library's capture tour, each emulator running 180 frames of a small hand-written test program with the expected picture and audio samples reaching an open audio device, a host test of extra game folders, and captures of the Crisp look and the performance overlay. Owner report (2026-12-07, WSLg): opening a test program from the library, opening the in-game menu and choosing Save and quit returned to the library, and Pokémon Emerald stuttered before the pacing changes; after them, Emerald "sounds way better" (same day, WSLg).
-
-Pokémon Emerald timing, measured with the runner's built-in statistics (`AI1EMU_TEST_FRAMES=1800`, 30 seconds from boot without input, WSLg on Windows 11, X11 video, OpenGL renderer, 60 Hz display, default settings): before the changes, 64 frames arrived more than 25 ms after the previous one and the audio queue was cleared 39 times (each an audible skip). After them, in the better of two runs, 11 late frames and no audio clears, 16.8 ms average frame gap. The other run had one 6.7-second freeze while the WSLg audio server stopped accepting sound, then 16 late frames. These are single runs on one PC under WSLg, not a benchmark. Controllers and longer play sessions have not been checked, and the package has not been tested on a physical Linux PC.
+The PC and Android versions build from the same source: `bash scripts/build-windows-desktop.sh` (MinGW-w64 on Linux or WSL), `bash scripts/build-linux-desktop.sh` and `bash scripts/build-android.sh`. Details are in [PC previews](docs/PC-PREVIEWS.md) and [In development](docs/IN-DEVELOPMENT.md#android-signing-and-updates).
 
 Game and console testing follows the [benchmark reporting guide](docs/BENCHMARKING.md). Standardized hardware measurements have not been published yet. Reports identify the build, device, settings and measurement method.
 
@@ -156,12 +172,12 @@ Game and console testing follows the [benchmark reporting guide](docs/BENCHMARKI
 
 AI1-owned frontend and integration code uses the scoped MIT terms in [LICENSE](LICENSE). Emulator cores and third-party components retain their own terms. The full collection is not uniformly MIT licensed. Snes9x and Genesis Plus GX include noncommercial restrictions. Preserve upstream notices and review applicable terms before redistributing a package. Branding and third-party metadata have separate terms.
 
-Thanks to the mGBA, melonDS, FCEUmm, Snes9x, Genesis Plus GX, Mupen64Plus-Next, Libretro, devkitPro, libnx, SDL2 and font communities. See [licenses](licenses/) and upstream source trees for attribution.
+Thanks to the mGBA, melonDS, FCEUmm, Snes9x, Genesis Plus GX, Mupen64Plus-Next, PPSSPP, Dolphin, PCSX2, Azahar, Libretro, devkitPro, libnx, SDL2 and font communities. See [licenses](licenses/) and upstream source trees for attribution.
 
 3DS support uses **[Dekopon](https://github.com/PalindromicBreadLoaf/dekopon)** by PalindromicBreadLoaf, based on [Azahar](https://azahar-emu.org) (the continuation of Citra), with the NXVK graphics driver (a Mesa/NVK fork). AI1 Emu distributes the unmodified v3.0.0-RC1 release binary as a separate program under GPL-2.0-or-later; its hash and source are recorded in [Dekopon-NOTICE](licenses/Dekopon-NOTICE.txt). Box art downloaded in the app comes from [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) (see [its notice](licenses/libretro-thumbnails-README.md)).
 
 ### Network use
 
-Gameplay never needs the internet. When Wi-Fi is available the app contacts: the AI1 Emu update service on Cloudflare (update checks when the app opens, every 5 hours while open, and when you press the button), `raw.githubusercontent.com` (missing box art, requested by game file name), and the AI1 Emu cheat service (only when you search for cheats in a game). There are no accounts or analytics. Cover and cheat requests contain the game's title, and like any web request each one reveals your IP address to the service, which its hosting may log.
+Gameplay never needs the internet. When Wi-Fi is available the app contacts: the AI1 Emu update service on Cloudflare (update checks when the app opens, every 5 hours while open, and when you press the button), `raw.githubusercontent.com` (missing box art, requested by game file name), `art.gametdb.com` (only for DS, 3DS, GameCube and Wii box art that libretro-thumbnails lacks, requested by the game ID stored in the file), and the AI1 Emu cheat service (only when you search for cheats in a game). There are no accounts or analytics. Home Wi-Fi sync (off until you turn it on in the PC app) stays on your home network: the PC listens on ports 47110 (TCP) and 47111 (UDP) and answers only home-network addresses and devices you allowed (pairing), and devices look for it there. Cover and cheat requests contain the game's title or ID, and like any web request each one reveals your IP address to the service, which its hosting may log.
 
 Supply your own legally obtained games and required firmware. Downloads exclude commercial ROMs, proprietary firmware, console keys and commercial cover collections. AI1 Emu is an independent homebrew project, unaffiliated with Nintendo or the original game publishers.
