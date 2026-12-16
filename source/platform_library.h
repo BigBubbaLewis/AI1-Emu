@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 // New consoles are added at the end: the number is passed to the emulators and stored.
-enum class Platform { Unknown=-1,GBA=0,GB,GBC,NES,SNES,Genesis,MasterSystem,GameGear,DS,DSi,N64,N3DS,SegaCD,PS1,PSP,GameCube,Wii,PS2,WiiU };
+enum class Platform { Unknown=-1,GBA=0,GB,GBC,NES,SNES,Genesis,MasterSystem,GameGear,DS,DSi /* removed in 0.5.29; the number is kept for saved data */,N64,N3DS,SegaCD,PS1,PSP,GameCube,Wii,PS2,WiiU };
 struct PlatformInfo {Platform id;const char* slug;const char* name;const char* shortName;const char* core;};
 const std::vector<PlatformInfo>& platforms();
 const PlatformInfo& platformInfo(Platform platform);

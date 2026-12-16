@@ -46,14 +46,6 @@ int main() {
   for (int i = 0; i < 500 && !ui.artIdle(); ++i) { SDL_Delay(4); ui.draw(false); }
   assert(ui.artIdle());
   assert(ui.images[key].texture && ui.images[key].state == 1);
-  ui.tab = LibraryUI::TabSettings;
-  ui.section = LibraryUI::SecMap;
-  ui.draw(false);
-  ui.draw(false);
-  assert(ui.mapState == 2 && ui.mapOwned.size() == 1);
-  ui.setGames({rom, rom});
-  ui.draw(false);
-  assert(ui.mapOwned.size() == 1);
   // ROM hacks keep the original game code in their header (here Emerald's BPEE), so the
   // code alone must not rename them; a file named like the original still resolves.
   {

@@ -159,6 +159,7 @@ private:
  std::thread thread;
  std::atomic<bool> stopping{false}, finished{true}, changed{false}, quietRun{true};
  std::atomic<int> gotGames{0}, gotSaves{0}, clashes{0}; // clashes: saves changed on both sides
+ std::atomic<int> tooBigGames{0}; // games over 4 GB that this SD card (FAT32) cannot hold
  std::atomic<int> gotSongs{0};
  std::atomic<bool> gotSettings{false}, extrasChanged{false};
  std::atomic<uint32_t> pcIp{0};

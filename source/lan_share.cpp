@@ -37,6 +37,7 @@ static void closeSock(sock_t s) { close(s); }
 static void setBlocking(sock_t s, bool on) { int f = fcntl(s, F_GETFL, 0); if (f >= 0) fcntl(s, F_SETFL, on ? (f & ~O_NONBLOCK) : (f | O_NONBLOCK)); }
 #endif
 #if defined(__SWITCH__)
+#include <switch.h>
 #include "network.h"
 #endif
 #if !defined(__SWITCH__) && !defined(__ANDROID__)
@@ -609,6 +610,7 @@ void LanShare::client(intptr_t socket) {
  std::string buffer, line, header;
  if (!readLine(s, buffer, line, stopping)) return;
  int64_t length = 0, when = 0;
+ uint64_t from = 0; // X-From: resume a game file from this byte
  int player = 0; // the device's player (platform_library.h): their saves only
  std::string secret, device;
  while (readLine(s, buffer, header, stopping) && !header.empty()) {
@@ -617,6 +619,7 @@ void LanShare::client(intptr_t socket) {
   if (h.rfind("x-ai1-name:", 0) == 0) { device = urlDecode(header.substr(11)); while (!device.empty() && device.front() == ' ') device.erase(0, 1); }
   if (h.rfind("content-length:", 0) == 0) length = std::strtoll(header.c_str() + 15, nullptr, 10);
   if (h.rfind("x-mtime:", 0) == 0) when = std::strtoll(header.c_str() + 8, nullptr, 10);
+  if (h.rfind("x-from:", 0) == 0) from = std::strtoull(header.c_str() + 7, nullptr, 10);
   if (h.rfind("x-ai1-player:", 0) == 0) player = int(std::strtol(header.c_str() + 13, nullptr, 10)) - 1;
  }
  std::string method, path;
@@ -629,7 +632,11 @@ void LanShare::client(intptr_t socket) {
   std::ifstream in(fs::u8path(file), std::ios::binary);
   uint64_t size = sizeOf(fs::u8path(file));
   if (!in) { reply("404 Not Found", "Not found\n"); return; }
-  std::string head = "HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + std::to_string(size) + "\r\n\r\n";
+  // A device whose download dropped asks for the rest (X-From); the length tells it which it got.
+  uint64_t start = from < size ? from : 0;
+  if (start) in.seekg(std::streamoff(start));
+  if (!in) { reply("404 Not Found", "Not found\n"); return; }
+  std::string head = "HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " + std::to_string(size - start) + "\r\n\r\n";
   if (!sendAll(s, head.data(), head.size(), stopping)) return;
   std::vector<char> chunk(1 << 18);
   while (in && !stopping) {
@@ -761,7 +768,7 @@ bool LanSync::poll(std::string& s, bool& done, int& games, int& saves, bool& qui
 
 void LanSync::launch(Job job) {
  cancel();
- stopping = false; finished = false; gotGames = 0; gotSaves = 0; clashes = 0; gotSongs = 0; gotSettings = false; quietRun = job.quiet;
+ stopping = false; finished = false; gotGames = 0; gotSaves = 0; clashes = 0; tooBigGames = 0; gotSongs = 0; gotSettings = false; quietRun = job.quiet;
  thread = std::thread([this, job] { run(job); finished = true; changed = true; });
 }
 
@@ -969,48 +976,91 @@ int LanSync::getGames(const Job& job, std::vector<std::string>& added) {
   closeSock(s);
  }
  int index = 0, got = 0;
+ std::error_code fatEc;
+ bool max4gb = fs::exists(fs::u8path(job.root + "sync/sd-max-4gb.txt"), fatEc);
  for (auto& g : want) {
   if (stopping || g.files.empty()) continue;
   ++index;
+  if (max4gb && std::any_of(g.files.begin(), g.files.end(), [](const auto& f) { return f.second > 0xFFFFFFFFull; })) { ++tooBigGames; continue; }
   fs::path dir = fs::u8path(job.root + "roms/" + g.slug);
   std::error_code ec;
   fs::create_directories(dir, ec);
   auto space = fs::space(dir, ec);
-  if (!ec && space.available < g.total + (64ull << 20)) { say("Not enough free space for " + g.files[0].first + ". Free some space and it will be fetched next time."); return got; }
+  uint64_t partial = 0;
+  for (auto& f : g.files) { fs::path p = dir / fs::u8path(f.first); p += ".part"; if (fs::exists(p, ec)) partial += std::min<uint64_t>(sizeOf(p), f.second); }
+  if (!ec && space.available + partial < g.total + (64ull << 20)) { say("Not enough free space for " + g.files[0].first + ". Free some space and it will be fetched next time."); return got; }
   uint64_t done = 0;
-  bool ok = true;
+  bool ok = true, tooBig = false, diskFailed = false;
   for (unsigned fi = 0; fi < g.files.size() && ok; ++fi) {
    fs::path out = dir / fs::u8path(g.files[fi].first), part = out;
    part += ".part";
-   if (fs::exists(out, ec) && sizeOf(out) == g.files[fi].second) { done += g.files[fi].second; continue; }
-   sock_t s = connectTo(ip, port);
-   std::string rest;
-   int64_t length = s == badSock ? -1 : get(s, "/file/" + std::to_string(g.game) + "/" + std::to_string(fi), rest, stopping);
-   std::ofstream file(part, std::ios::binary | std::ios::trunc);
-   ok = length >= 0 && uint64_t(length) == g.files[fi].second && file;
-   int64_t left = length;
-   if (ok && !rest.empty()) { file.write(rest.data(), std::streamsize(rest.size())); left -= int64_t(rest.size()); done += rest.size(); }
-   std::vector<char> chunk(1 << 18);
-   auto lastSay = std::chrono::steady_clock::now() - std::chrono::seconds(1);
-   while (ok && left > 0) {
-    if (stopping || !waitSock(s, 20000)) { ok = false; break; }
-    int n = int(recv(s, chunk.data(), int(std::min<int64_t>(left, int64_t(chunk.size()))), 0));
-    if (n <= 0) { ok = false; break; }
-    file.write(chunk.data(), n); left -= n; done += uint64_t(n);
-    if (std::chrono::steady_clock::now() - lastSay > std::chrono::milliseconds(500)) {
-     lastSay = std::chrono::steady_clock::now();
-     int pct = g.total ? int(done * 100 / g.total) : 100;
-     say("Getting game " + std::to_string(index) + " of " + std::to_string(want.size()) + " from " + pc + ": " + g.files[0].first + " (" + std::to_string(pct) + "%)");
+   uint64_t size = g.files[fi].second, before = done;
+   if (fs::exists(out, ec) && sizeOf(out) == size) { done += size; continue; }
+   // A dropped connection is retried, carrying on from the bytes already in the .part file,
+   // which is also kept for the next sync. A PC without resume sends the whole file again.
+   bool fileOk = false;
+   const int tries = 6;
+   for (int attempt = 0; attempt < tries && !fileOk && !stopping; ++attempt) {
+    if (attempt) {
+     say("The Wi-Fi connection to " + pc + " dropped. Carrying on (try " + std::to_string(attempt + 1) + " of " + std::to_string(tries) + ")\xE2\x80\xA6");
+     for (int w = 0; w < 30 && !stopping; ++w) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+     if (stopping) break;
     }
+    uint64_t have = fs::exists(part, ec) ? sizeOf(part) : 0;
+    if (have >= size) { fs::remove(part, ec); have = 0; }
+    sock_t s = connectTo(ip, port);
+    std::string rest;
+    std::string head = "GET /file/" + std::to_string(g.game) + "/" + std::to_string(fi) + " HTTP/1.0\r\n" + (have ? "X-From: " + std::to_string(have) + "\r\n" : std::string());
+    int64_t length = s == badSock ? -1 : request(s, head, "", rest, stopping);
+    bool resumed = have > 0 && length >= 0 && uint64_t(length) == size - have;
+    if (!resumed) have = 0;
+    if (length < 0 || uint64_t(length) != size - have) { if (s != badSock) closeSock(s); continue; }
+    done = before + have;
+    std::ofstream file(part, std::ios::binary | (resumed ? std::ios::app : std::ios::trunc));
+    if (!file) { closeSock(s); diskFailed = true; break; }
+    uint64_t left = size - have;
+    bool writeFailed = false;
+    auto put = [&](const char* data, size_t n) { file.write(data, std::streamsize(n)); if (!file) writeFailed = true; left -= n; done += n; };
+    if (!rest.empty()) put(rest.data(), size_t(std::min<uint64_t>(rest.size(), left)));
+    std::vector<char> chunk(1 << 18);
+    auto lastSay = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+    while (!writeFailed && left > 0) {
+     if (stopping || !waitSock(s, 20000)) break;
+     int n = int(recv(s, chunk.data(), int(std::min<uint64_t>(left, chunk.size())), 0));
+     if (n <= 0) break;
+     put(chunk.data(), size_t(n));
+     if (std::chrono::steady_clock::now() - lastSay > std::chrono::milliseconds(500)) {
+      lastSay = std::chrono::steady_clock::now();
+      int pct = g.total ? int(done * 100 / g.total) : 100;
+      say("Getting game " + std::to_string(index) + " of " + std::to_string(want.size()) + " from " + pc + ": " + g.files[0].first + " (" + std::to_string(pct) + "%)");
+     }
+    }
+    closeSock(s);
+    file.close();
+    if (!file) writeFailed = true;
+    if (writeFailed) {
+     // FAT32 SD cards hold files up to 4 GB - 1 byte; anything else is a full or failing card.
+     uint64_t reached = sizeOf(part);
+     fs::remove(part, ec);
+     if (size > 0xFFFFFFFFull && reached >= 0xFFFF0000ull) tooBig = true; else diskFailed = true;
+     break;
+    }
+    if (left == 0) { fs::rename(part, out, ec); fileOk = !ec; if (ec) { diskFailed = true; break; } }
    }
-   if (s != badSock) closeSock(s);
-   file.close();
-   ok = ok && file;
-   if (ok) { fs::rename(part, out, ec); ok = !ec; }
-   if (!ok) fs::remove(part, ec);
+   if (!fileOk) ok = false;
+   if (tooBig || diskFailed) break;
   }
   if (stopping) return got;
-  if (!ok) { say("Lost the connection to " + pc + ". The rest of the games come next time."); return got; }
+  if (tooBig) {
+   // Remembered on this card, so later syncs skip games this big instead of fetching 4 GB again.
+   fs::create_directories(fs::u8path(job.root + "sync"), ec);
+   std::ofstream(fs::u8path(job.root + "sync/sd-max-4gb.txt")) << "This SD card (FAT32) cannot hold files of 4 GB or more.\n";
+   for (unsigned fi = 0; fi < g.files.size(); ++fi) { fs::path f = dir / fs::u8path(g.files[fi].first); fs::remove(f, ec); }
+   ++tooBigGames;
+   continue;
+  }
+  if (diskFailed) { say("Could not save " + g.files[0].first + " on this device's storage. Check it has space and try again."); return got; }
+  if (!ok) { say("Lost the connection to " + pc + ". The next sync carries on where this one stopped."); return got; }
   ++got; ++gotGames;
   added.push_back((dir / fs::u8path(g.files[0].first)).u8string());
  }
@@ -1018,6 +1068,11 @@ int LanSync::getGames(const Job& job, std::vector<std::string>& added) {
 }
 
 void LanSync::run(const Job& job) {
+#if defined(__SWITCH__)
+ // Auto-sleep would turn the Wi-Fi off part way through a long download.
+ appletSetAutoSleepDisabled(true);
+ struct Awake { ~Awake() { appletSetAutoSleepDisabled(false); } } awake;
+#endif
  if (!pcIp || job.onlyKey.empty()) {
   say("Looking for AI1 Emu on your PC\xE2\x80\xA6");
   if (!find(job.root, job.quiet)) {
@@ -1055,10 +1110,12 @@ void LanSync::run(const Job& job) {
  if (gotSaves) what += std::string(what.empty() ? "" : " and ") + std::to_string(gotSaves) + (gotSaves == 1 ? " newer save" : " newer saves");
  if (gotSongs) what += std::string(what.empty() ? "" : " and ") + std::to_string(gotSongs) + (gotSongs == 1 ? " song" : " songs");
  if (gotSettings) what += std::string(what.empty() ? "" : " and ") + "your settings";
- { std::lock_guard<std::mutex> l(lock); if (status.rfind("Not enough", 0) == 0 || status.rfind("Lost", 0) == 0) return; }
+ { std::lock_guard<std::mutex> l(lock); if (status.rfind("Not enough", 0) == 0 || status.rfind("Lost", 0) == 0 || status.rfind("Could not save", 0) == 0) return; }
  std::string clashNote = clashes == 0 ? std::string() : clashes == 1
   ? ". A save changed here and on " + pc + ": the newer one was kept, the other is in the game's Restore save page"
   : ". " + std::to_string(clashes) + " saves changed here and on " + pc + ": the newer ones were kept, the others are in each game's Restore save page";
- say((what.empty() ? "Up to date with " + pc + " \xC2\xB7 games and saves" : "Got " + what + " from " + pc) + clashNote);
+ std::string bigNote = tooBigGames == 0 ? std::string() : ". " + std::to_string(int(tooBigGames)) + (tooBigGames == 1 ? " game is" : " games are")
+  + " over 4 GB, too big for this SD card (FAT32). Formatting the card as exFAT allows them";
+ say((what.empty() ? "Up to date with " + pc + " \xC2\xB7 games and saves" : "Got " + what + " from " + pc) + clashNote + bigNote);
 }
 } // namespace lan

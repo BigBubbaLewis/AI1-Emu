@@ -6,11 +6,11 @@
 #include <iostream>
 #include <iterator>
 namespace fs=std::filesystem;
-int main(){assert(detectPlatform("test.GBA")==Platform::GBA);assert(detectPlatform("x.gb")==Platform::GB);assert(detectPlatform("x.gbc")==Platform::GBC);assert(detectPlatform("x.nes")==Platform::NES);assert(detectPlatform("x.sfc")==Platform::SNES);assert(detectPlatform("x.smd")==Platform::Genesis);assert(detectPlatform("x.sms")==Platform::MasterSystem);assert(detectPlatform("x.gg")==Platform::GameGear);assert(detectPlatform("x.nds")==Platform::DS);assert(detectPlatform("roms/dsi/x.nds")==Platform::DSi);assert(detectPlatform("Mario.Z64")==Platform::N64);assert(detectPlatform("Zelda.v64")==Platform::N64);assert(detectPlatform("Mario.n64")==Platform::N64);
+int main(){assert(detectPlatform("test.GBA")==Platform::GBA);assert(detectPlatform("x.gb")==Platform::GB);assert(detectPlatform("x.gbc")==Platform::GBC);assert(detectPlatform("x.nes")==Platform::NES);assert(detectPlatform("x.sfc")==Platform::SNES);assert(detectPlatform("x.smd")==Platform::Genesis);assert(detectPlatform("x.sms")==Platform::MasterSystem);assert(detectPlatform("x.gg")==Platform::GameGear);assert(detectPlatform("x.nds")==Platform::DS);assert(detectPlatform("roms/dsi/x.nds")==Platform::DS);assert(detectPlatform("Mario.Z64")==Platform::N64);assert(detectPlatform("Zelda.v64")==Platform::N64);assert(detectPlatform("Mario.n64")==Platform::N64);
 #ifdef __SWITCH__
- assert(platforms().size()==14);
+ assert(platforms().size()==13);
 #else
- assert(platforms().size()==19); // PC adds PSP, GameCube, Wii, PS2 and Wii U
+ assert(platforms().size()==18); // PC adds PSP, GameCube, Wii, PS2 and Wii U
 #endif
  assert(int(Platform::DSi)==9);assert(int(Platform::N64)==10);assert(int(Platform::N3DS)==11);assert(detectPlatform("Pokemon Y.3ds")==Platform::N3DS);assert(detectPlatform("Game.CCI")==Platform::N3DS);assert(detectPlatform("Game.cxi")==Platform::N3DS);assert(detectPlatform("Game.zcci")==Platform::N3DS);assert(detectPlatform("Game.ZCXI")==Platform::N3DS);assert(detectPlatform("Game.cia")==Platform::Unknown);assert(needsFullMemory(Platform::N3DS)&&!needsFullMemory(Platform::GBA));assert(gameSavePrefix("build/platform-fixture/","build/platform-fixture/roms/n64/same.z64").find("saves/n64/")!=std::string::npos);assert(detectPlatform("x.3ds")==Platform::N3DS);assert(detectPlatform("x.zip")==Platform::Unknown);assert(detectPlatform("x.bin")==Platform::Unknown);
  fs::create_directories("build/platform-fixture/roms/nes");fs::create_directories("build/platform-fixture/roms/snes");std::ofstream("build/platform-fixture/roms/nes/same.nes");std::ofstream("build/platform-fixture/roms/snes/same.sfc");auto all=scanLibrary("build/platform-fixture/");assert(all.size()==2);assert(filterLibrary(all,4).size()==1);assert(filterLibrary(all,5).size()==1);assert(gameSavePrefix("build/platform-fixture/",all[0])!=gameSavePrefix("build/platform-fixture/",all[1]));

@@ -48,7 +48,7 @@ extern "C" bool ai1CoreAbortRequested(){
  // While loading, + and - together cancel; once the game runs they open the menu instead.
  padUpdate(&abortPad);auto abortHeld=padGetButtons(&abortPad);
  if((!running&&(abortHeld&(HidNpadButton_Plus|HidNpadButton_Minus))==(HidNpadButton_Plus|HidNpadButton_Minus))||!appletMainLoop()){quit=true;return true;}
- if(frameStarted&&now-frameStarted>5000){abortError="DS frame timed out. See logs/core-nds.log (or core-dsi.log).";quit=true;logMessage(RETRO_LOG_ERROR,"Frame exceeded five seconds; cooperative abort requested\n");return true;}
+ if(frameStarted&&now-frameStarted>5000){abortError="DS frame timed out. See logs/core-nds.log.";quit=true;logMessage(RETRO_LOG_ERROR,"Frame exceeded five seconds; cooperative abort requested\n");return true;}
  return false;
 }
 static void definitions(const retro_core_option_definition* defs){autotune::declare(declared,defs);if(defs)for(auto* d=defs;d->key;++d)if(d->default_value)options[d->key]=d->default_value;}
@@ -115,7 +115,6 @@ int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=
  if(noSaves)saveDir=autotune::prepareScratchSaves(root,isDualScreen(platform)?prefix+".files":"");
  fs::create_directories(saveDir);fs::create_directories(systemDir);fs::create_directories(fs::path(prefix).parent_path());
  fs::create_directories(root+"logs");logPath=root+"logs/core-"+platformInfo(platform).slug+".log";{std::ofstream log(logPath);log<<"AI1 Emu 0.5 DS buffered-audio runner\nPlatform: "<<platformInfo(platform).slug<<"\nROM: "<<game<<"\nData root: "<<root<<"\nApplet type: "<<int(appletGetAppletType())<<"\n";}
- if(platform==Platform::DSi){for(const char* name:{"dsi_bios7.bin","dsi_bios9.bin","dsi_firmware.bin","dsi_nand.bin"})if(!fs::exists(systemDir+"/"+name)){returnToLibrary("DSi requires your own BIOS, firmware and NAND in system/dsi. DSi states are unsupported.");return 1;}}
  padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&padState);padInitializeDefault(&abortPad);hidInitializeTouchScreen();
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO)!=0){returnToLibrary("Core could not initialize SDL.");return 1;}
  SDL_Window* window=SDL_CreateWindow("AI1 Emu",0,0,1280,720,0);renderer=SDL_CreateRenderer(window,-1,SDL_RENDERER_ACCELERATED);if(!renderer){returnToLibrary("Core could not create video output.");SDL_Quit();return 1;}SDL_RenderSetLogicalSize(renderer,1280,720);
@@ -130,7 +129,6 @@ int main(int argc,char** argv){if(argc<4)return 1;std::string game=argv[1];root=
  CoreHooks hooks;hooks.serializeSize=[]{return retro_serialize_size();};hooks.serialize=[](void* d,size_t s){return retro_serialize(d,s);};hooks.unserialize=[](const void* d,size_t s){return retro_unserialize(d,s);};hooks.reset=[]{retro_reset();};hooks.cheatReset=[]{retro_cheat_reset();};hooks.cheatSet=[](unsigned i,bool on,const char* c){retro_cheat_set(i,on,c);};
  SessionOptions opt;opt.gameButtons=gameButtonNames();opt.dualScreen=isDualScreen(platform);opt.setBoost=[](bool on){boost.set(on);};
  if(opt.dualScreen){opt.hotkeys=false;opt.rewind=false;opt.screenModes=false;opt.looks=false;opt.dsLayout=&layout;opt.cheatsNote="";}
- if(platform==Platform::DSi){opt.states=false;opt.statesNote="DSi save states are not supported by this emulator. Your game's own saves still work.";}
  opt.autotune=true;opt.launch=tune;opt.coreId=std::string(coreInfo.library_name?coreInfo.library_name:"core")+" "+(coreInfo.library_version?coreInfo.library_version:"");opt.coreFps=fps;opt.declared=declared;
  opt.optionValue=[](const std::string& key){retro_variable v{key.c_str(),nullptr};return environment(RETRO_ENVIRONMENT_GET_VARIABLE,&v)&&v.value?std::string(v.value):std::string();};
  GameSession menu(renderer,root,game,platform,prefix,cover,hooks,opt);session=&menu;running=true;

@@ -57,6 +57,7 @@ the setting and value:
 | --- | --- | --- |
 | N64 (GLideN64) | Internal resolution | 320×240, 640×480, 960×720, 1280×960 (the runner's frame buffer holds up to 1280×960) |
 | PSP (PPSSPP, PC and Android) | Internal resolution | 480×272, 960×544 |
+| 3DS (Azahar core, Android and Windows) | Internal resolution | 1× (400×240), 2×, 3× (the large-screen layout stays 1920×960 up to 3×, which the runner's frame buffer holds) |
 | PS1 (PCSX ReARMed) | Enhanced resolution | Off / 2× — only in builds with the NEON GPU (Switch, Android); the PC builds don't offer it |
 | DS (melonDS) | 3D rendering | Two cores (threaded) / one core |
 | GBA, GB, GBC, NES, SNES, Genesis, Master System, Game Gear | AI1 Emu's rewind snapshots | On / off — only tested when you have rewind switched on |
@@ -118,11 +119,10 @@ journal are not synced.
 | --- | --- | --- | --- |
 | NES, SNES, Genesis, MS, GG, PS1 | Yes | Yes | Yes |
 | DS | Yes | Yes | Yes |
-| DSi | No (no save states) | No | No |
 | N64 | Yes | Yes | Yes |
 | PSP | — (no PSP on Switch) | Yes | Yes |
 | GBA, GB, GBC | No: these run inside the library, which can't restart itself for each test (page greyed out with that reason) | Yes | Yes |
-| 3DS | No (Dekopon is a separate app) | No: Azahar is a separate app | No: Azahar keeps its saves in its own folder, which can't be set aside during tests |
+| 3DS | No (Dekopon is a separate app) | Windows: yes (in development), same as Android; Linux: no, Azahar is a separate app | Yes (in development): tests run on a scratch copy of Azahar's own folder (game saves, system memory, shader cache); the real folder is only read. Warm-up is 10 seconds for shader compiles |
 | GameCube, Wii, PS2, Wii U | — | No: Dolphin, PCSX2 and Cemu run as separate apps; AutoTune can't measure or change them | No |
 
 On PC and Android the library starts the emulator again for each test (`autotune/relaunch.txt`,

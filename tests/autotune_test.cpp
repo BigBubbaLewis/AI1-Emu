@@ -68,6 +68,9 @@ static void testKnobs() {
  assert(!allowedOverride(Platform::N64, "mupen64plus-cpucore", "dynamic_recompiler"));
  assert(!allowedOverride(Platform::N64, rewindKey, "off"));
  assert(allowedOverride(Platform::GBA, rewindKey, "off") && !allowedOverride(Platform::GBA, rewindKey, "maybe"));
+ // 3DS (Azahar core): render scale 1x to 3x only (larger would not fit the frame buffer); other options never.
+ assert(allowedOverride(Platform::N3DS, "citra_resolution_factor", "1") && allowedOverride(Platform::N3DS, "citra_resolution_factor", "3"));
+ assert(!allowedOverride(Platform::N3DS, "citra_resolution_factor", "4") && !allowedOverride(Platform::N3DS, "citra_cpu_scale", "100"));
  assert(allowedOverride(Platform::DS, "melonds_threaded_renderer", "disabled"));
  assert(!allowedOverride(Platform::DS, "melonds_jit_enable", "enabled"));
  // Clock settings are never AutoTune knobs on any console.

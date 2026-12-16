@@ -91,7 +91,12 @@ std::vector<Knob> knobsFor(Platform p) {
   // Only present in PCSX ReARMed builds with the NEON GPU (the core declares it or not).
   out.push_back({"pcsx_rearmed_neon_enhancement_enable", "Enhanced resolution", {"disabled", "enabled"}, {"Off (native)", "2\xC3\x97 (3D games)"}, true, false});
   break;
- case Platform::DS: case Platform::DSi:
+ case Platform::N3DS:
+  // Azahar's render scale (Android core). In the large-screen layout the frame stays 1920x960 up
+  // to 3x, so these fit the runner's frame buffer.
+  out.push_back({"citra_resolution_factor", "Internal resolution", {"1", "2", "3"}, {"400\xC3\x97" "240 (native)", "800\xC3\x97" "480 (2\xC3\x97)", "1200\xC3\x97" "720 (3\xC3\x97)"}, true, false});
+  break;
+ case Platform::DS:
   out.push_back({"melonds_threaded_renderer", "3D rendering", {"enabled", "disabled"}, {"Two cores", "One core"}, false, false});
   break;
  default: break;

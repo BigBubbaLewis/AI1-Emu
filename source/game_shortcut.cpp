@@ -89,16 +89,45 @@ std::string safeName(const std::string& title) {
  return squeezed.empty() ? std::string("Game") : squeezed;
 }
 
+// Decodes a picture file to RGBA (free with stbi_image_free). A Windows icon (.ico), which the
+// PC library also uses as a cover, gives its largest embedded PNG picture.
+static unsigned char* decodePicture(const std::string& name, int& w, int& h) {
+ std::error_code ec;
+ if (!fs::is_regular_file(fs::u8path(name), ec)) return nullptr;
+ std::ifstream file(fs::u8path(name), std::ios::binary | std::ios::ate);
+ if (!file) return nullptr;
+ auto size = file.tellg();
+ if (size <= 0 || size > 8 * 1024 * 1024) return nullptr;
+ std::vector<unsigned char> bytes(static_cast<size_t>(size));
+ file.seekg(0);
+ if (!file.read(reinterpret_cast<char*>(bytes.data()), size)) return nullptr;
+ const unsigned char* data = bytes.data();
+ size_t length = bytes.size();
+ auto u16 = [&](size_t at) { return unsigned(data[at] | data[at + 1] << 8); };
+ auto u32 = [&](size_t at) { return size_t(data[at] | data[at + 1] << 8 | data[at + 2] << 16 | size_t(data[at + 3]) << 24); };
+ if (length >= 6 && u16(0) == 0 && u16(2) == 1) { // icon directory
+  size_t best = 0, bestArea = 0;
+  for (unsigned i = 0, n = u16(4); i < n && 6 + 16 * (i + 1) <= length; ++i) {
+   size_t entry = 6 + 16 * i, bytesHere = u32(entry + 8), offset = u32(entry + 12);
+   if (offset >= length || bytesHere > length - offset || bytesHere < 8 || std::memcmp(data + offset, "\x89PNG", 4) != 0) continue;
+   size_t side = data[entry] ? data[entry] : 256, area = side * (data[entry + 1] ? data[entry + 1] : 256);
+   if (area > bestArea) { bestArea = area; best = entry; }
+  }
+  if (!bestArea) return nullptr;
+  size_t offset = u32(best + 12), bytesHere = u32(best + 8);
+  data += offset; length = bytesHere;
+ }
+ int c = 0;
+ if (!stbi_info_from_memory(data, int(length), &w, &h, &c) || w <= 0 || h <= 0 || w > 4096 || h > 4096) return nullptr;
+ return stbi_load_from_memory(data, int(length), &w, &h, &c, 4);
+}
+
 std::vector<unsigned char> squareIcon(const std::string& cover, int n) {
  std::vector<unsigned char> out;
  if (cover.empty() || n <= 0) return out;
- for (const char* ext : {"", ".png", ".jpg", ".jpeg"}) {
-  std::string file = cover + ext;
-  std::error_code ec;
-  if (!fs::is_regular_file(fs::u8path(file), ec)) continue;
-  int w = 0, h = 0, c = 0;
-  if (!stbi_info(file.c_str(), &w, &h, &c) || w <= 0 || h <= 0 || w > 4096 || h > 4096) continue;
-  unsigned char* px = stbi_load(file.c_str(), &w, &h, &c, 4);
+ for (const char* ext : {"", ".png", ".jpg", ".jpeg", ".ico"}) {
+  int w = 0, h = 0;
+  unsigned char* px = decodePicture(cover + ext, w, h);
   if (!px) continue;
   out.assign(size_t(n) * size_t(n) * 4, 0);
   float scale = std::min(float(n) / float(w), float(n) / float(h));

@@ -24,6 +24,10 @@
 #ifdef AI1EMU_DESKTOP_NETWORK
 #include "cover_fetch.h"
 #endif
+#if defined(AI1EMU_DESKTOP_NETWORK) && !defined(__ANDROID__)
+#include "desktop_update.h"
+#define AI1EMU_SELF_UPDATE 1
+#endif
 #include <functional>
 #include <algorithm>
 // Real emulation through runner programs: always on Linux; on Windows when built with
@@ -170,6 +174,12 @@ static std::string runnerFor(Platform platform) {
  DWORD n = GetModuleFileNameW(nullptr, buf.data(), DWORD(buf.size()));
  if (!n || n >= buf.size()) return {};
  buf.resize(n);
+ if (platform == Platform::N3DS) {
+  // Azahar's official libretro core (azahar_libretro.dll) played by AI1 Emu's 3DS runner.
+  std::error_code ec;
+  auto dir = fs::path(buf).parent_path() / "cores";
+  return fs::exists(dir / "azahar.exe", ec) && fs::exists(dir / "azahar_libretro.dll", ec) ? (dir / "azahar.exe").u8string() : std::string();
+ }
  std::string core = platformInfo(platform).core;
  if (core.empty()) core = "mgba"; // GBA / GB / GBC run in-process on Switch
  if (core.size() > 4 && core.compare(core.size() - 4, 4, ".nro") == 0) core.resize(core.size() - 4);
@@ -317,6 +327,9 @@ int main(int argc, char** argv) {
   else if (std::string(argv[i]) == "--play" && i + 1 < argc) playArg = argv[++i];
  }
  const auto root = retroverseRoot();
+#if defined(AI1EMU_SELF_UPDATE)
+ if (!capture) desktopupdate::cleanUp();
+#endif
  // Desktop window choices (fullscreen) are remembered in the data folder and passed to games.
  if (!capture) desktop::setEnv("AI1EMU_DESKTOP_FILE", (root + "desktop.txt").c_str());
  SDL_Window* w = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720, SDL_WINDOW_SHOWN);
@@ -363,8 +376,8 @@ int main(int argc, char** argv) {
 #ifdef AI1EMU_DESKTOP_GAMES
    if (!capture) {
     auto platform = detectPlatform(path);
-    bool builtIn3ds = false; // Android: 3DS plays inside AI1 Emu when the APK has the Azahar core
-#ifdef __ANDROID__
+    bool builtIn3ds = false; // Android, Windows: 3DS plays inside AI1 Emu when the Azahar core is there
+#if defined(__ANDROID__) || defined(_WIN32)
     builtIn3ds = platform == Platform::N3DS && !runnerFor(platform).empty();
 #endif
     if (!builtIn3ds && (platform == Platform::N3DS || platform == Platform::GameCube || platform == Platform::Wii || platform == Platform::PS2 || platform == Platform::WiiU)) {
@@ -619,25 +632,35 @@ int main(int argc, char** argv) {
   // Settings > Updates. Android checks, downloads and opens Android's installer (AppUpdate.java;
   // how: "check" when the page opens, "press" for the button). The PC previews do not update
   // themselves yet, so there the button explains how (it can be pressed again).
-#if defined(__ANDROID__)
+  // Windows and Linux (desktop_update.h) do the same steps as Android: check, download, install
+  // over the app's own files (never data/) and restart.
+#if defined(__ANDROID__) || defined(AI1EMU_SELF_UPDATE)
   ui.updateButton = "Check for updates";
   unsigned updatePolled = 0;
   auto updatePoll = [&] {
    if (SDL_GetTicks() - updatePolled < 200) return;
    updatePolled = SDL_GetTicks();
+#if defined(__ANDROID__)
    android::UpdateState s = android::updateState();
-   static const char* labels[] = {"Check for updates", "Checking...", "Check again", "Download", "Downloading", "Install", "Try again"};
-   int p = s.phase < 0 || s.phase > 6 ? 0 : s.phase;
+#else
+   desktopupdate::State s = desktopupdate::state();
+#endif
+   static const char* labels[] = {"Check for updates", "Checking...", "Check again", "Download", "Downloading", "Install", "Try again", "Installing...", "Restart now"};
+   int p = s.phase < 0 || s.phase > 8 ? 0 : s.phase;
    ui.updateButton = p == 4 ? "Downloading " + std::to_string(s.percent) + "%" : labels[p];
    ui.updateStatus = s.message;
-   ui.updateBusy = p == 1 || p == 4;
+   ui.updateBusy = p == 1 || p == 4 || p == 7;
   };
 #else
   ui.updateButton = "How to update";
 #endif
   auto updateHelp = [&](const std::string& how) {
+#if defined(__ANDROID__) || defined(AI1EMU_SELF_UPDATE)
 #if defined(__ANDROID__)
    android::updateAction(how == "check" ? "check" : "press");
+#else
+   if (!capture) desktopupdate::action(how == "check" ? "check" : "press");
+#endif
    updatePolled = 0;
    updatePoll();
 #else
@@ -769,6 +792,13 @@ int main(int argc, char** argv) {
     if (cmd.type == LibraryUI::Command::Update) updateHelp(cmd.path);
    }
    if (!capture) wifiTick();
+#if defined(AI1EMU_SELF_UPDATE)
+   if (!session) updatePoll();
+   if (!session && desktopupdate::takeRestart()) {
+    if (desktopupdate::restart()) running = false;
+    else ui.toast("Could not start the new version. Close AI1 Emu and open it again");
+   }
+#endif
 #if defined(__ANDROID__)
    if (!session) updatePoll();
    if (!session && !capture && frameNo % 15 == 0) { // a game shortcut tapped while the library is open
@@ -807,8 +837,8 @@ int main(int argc, char** argv) {
     case 3: if (after(25)) { if (!save("settings-gameplay")) return 3; ui.section = LibraryUI::SecThemes; ui.settingRow = 0; next(); } break;
     case 4: if (after(25)) { if (!save("settings-themes")) return 3; ui.section = LibraryUI::SecControls; ui.padHeld = pad::A | pad::L; next(); } break;
     case 5: if (after(25)) { if (!save("settings-controls")) return 3; ui.section = LibraryUI::SecUpdates; ui.sectionFocus = false; next(); } break;
-    case 6: if (after(25)) { if (!save("settings-updates")) return 3; ui.section = LibraryUI::SecMap; next(); } break;
-    case 7: if (after(30) && ui.mapState == 2) { if (!save("settings-map")) return 3; ui.section = LibraryUI::SecAwards; ui.refreshAwards(false); if (!save("settings-achievements")) return 3; ui.section = LibraryUI::SecAbout; next(); } break;
+    case 6: if (after(25)) { if (!save("settings-updates")) return 3; ui.section = LibraryUI::SecAwards; next(); } break;
+    case 7: if (after(30)) { ui.section = LibraryUI::SecAwards; ui.refreshAwards(false); if (!save("settings-achievements")) return 3; ui.section = LibraryUI::SecAbout; next(); } break;
     case 8: if (after(30) && (ui.storageState == 2 || after(400))) { if (!save("settings-about")) return 3; ui.settings.theme = "black"; ui.reloadData(); ui.settings.theme = "black"; ui.paint.setTheme(ui::presetTheme("black")); ui.tab = LibraryUI::TabHome; ui.homeZone = 0; next(); } break;
     case 9: if (after(25)) { if (!save("home-black")) return 3; ui.paint.setTheme(resolveTheme(loadSettings(root))); ui.tab = LibraryUI::TabHome; ui.homeZone = 0; ui.homeIndex = 0; pressUi(pad::A); next(); } break;
     case 10: if (after(20) && session) { showFrame(3); session->saveSlot(1, true); showFrame(4); session->saveSlot(2, true); showFrame(1); session->update(pad::Plus | pad::Minus, pad::Plus | pad::Minus); next(); } break;

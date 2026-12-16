@@ -31,7 +31,9 @@ enum : uint64_t {
  HidNpadButton_StickL = 1ull << 4, HidNpadButton_StickR = 1ull << 5, HidNpadButton_L = 1ull << 6, HidNpadButton_R = 1ull << 7,
  HidNpadButton_ZL = 1ull << 8, HidNpadButton_ZR = 1ull << 9, HidNpadButton_Plus = 1ull << 10, HidNpadButton_Minus = 1ull << 11,
  HidNpadButton_Left = 1ull << 12, HidNpadButton_Up = 1ull << 13, HidNpadButton_Right = 1ull << 14, HidNpadButton_Down = 1ull << 15,
+ HidNpadButton_AI1Menu = 1ull << 40, // not a libnx button: Esc / Home (pad::Menu), never passed to a game
 };
+#define AI1_MENU_KEY ,{HidNpadButton_AI1Menu,pad::Menu}
 enum { HidNpadStyleSet_NpadStandard = 0 };
 enum { AppletType_Application = 0, AppletType_SystemApplication = 1 };
 
@@ -80,7 +82,7 @@ inline uint64_t fromPadBits(uint32_t b) {
  static const std::pair<uint32_t, uint64_t> map[] = {
   {pad::A, HidNpadButton_A}, {pad::B, HidNpadButton_B}, {pad::X, HidNpadButton_X}, {pad::Y, HidNpadButton_Y}, {pad::L, HidNpadButton_L}, {pad::R, HidNpadButton_R},
   {pad::ZL, HidNpadButton_ZL}, {pad::ZR, HidNpadButton_ZR}, {pad::Plus, HidNpadButton_Plus}, {pad::Minus, HidNpadButton_Minus}, {pad::Up, HidNpadButton_Up},
-  {pad::Down, HidNpadButton_Down}, {pad::Left, HidNpadButton_Left}, {pad::Right, HidNpadButton_Right}, {pad::LStick, HidNpadButton_StickL}, {pad::RStick, HidNpadButton_StickR}};
+  {pad::Down, HidNpadButton_Down}, {pad::Left, HidNpadButton_Left}, {pad::Right, HidNpadButton_Right}, {pad::LStick, HidNpadButton_StickL}, {pad::RStick, HidNpadButton_StickR}, {pad::Menu, HidNpadButton_AI1Menu}};
  uint64_t out = 0;
  for (auto& m : map) if (b & m.first) out |= m.second;
  return out;
@@ -95,9 +97,9 @@ inline void padUpdate(PadState* p) {
  SDL_PumpEvents();
  host::windowTick();
 #ifdef __ANDROID__
- p->buttons = host::fromPadBits(desktop::keyboardBits() | desktop::controllerBits() | touchpad::bits());
+ p->buttons = host::fromPadBits(desktop::keyboardBits(true) | desktop::controllerBits() | touchpad::bits());
 #else
- p->buttons = host::fromPadBits(desktop::keyboardBits() | desktop::controllerBits());
+ p->buttons = host::fromPadBits(desktop::keyboardBits(true) | desktop::controllerBits());
 #endif
  for (int i = 0; i < 2; ++i) { int x, y; desktop::stick(i, x, y); p->sticks[i] = {x, y}; }
 #ifdef __ANDROID__

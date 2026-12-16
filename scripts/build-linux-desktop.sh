@@ -2,7 +2,7 @@
 # Builds the Linux preview: the AI1 Emu library plus emulator runners for GBA/GB/GBC
 # (mGBA), NES (FCEUmm), SNES (Snes9x) and Genesis/Master System/Game Gear (Genesis
 # Plus GX), packaged as build/linux-desktop/AI1-Emu-v<version>-Linux-Preview-x86_64.tar.gz.
-# DS, DSi, N64 and 3DS are not in the Linux build yet.
+# Consoles: see the README (DSi was removed in 0.5.29).
 #
 # As on Switch, each emulator is a separate runner program (source/core_runner.cpp
 # linked with one core), so cores with different licenses are never linked together.
@@ -106,7 +106,7 @@ fi
 
 # --- Frontend objects ---------------------------------------------------------
 cxx() { g++ -std=c++17 -O2 -DRETROVERSE_WINDOWS_PREVIEW -DAI1EMU_DESKTOP_NETWORK $sdl_cflags -Ivendor/mgba/src/platform/libretro "$@"; }
-front=(windows_preview library_ui ui_sound ui_kit app_data game_session game_shortcut achievements autotune hw_info online_cheats game_database platform_library core_runner n64_runner n64_video cover_fetch network https_get lan_share)
+front=(windows_preview library_ui ui_sound ui_kit app_data game_session game_shortcut achievements autotune hw_info online_cheats game_database platform_library core_runner n64_runner n64_video cover_fetch network https_get lan_share desktop_update)
 pids=()
 for s in "${front[@]}"; do
   if [ ! -f "$work/obj/$s.o" ] || [ "source/$s.cpp" -nt "$work/obj/$s.o" ] || [ -n "$(find source -name '*.h' -newer "$work/obj/$s.o" -print -quit)" ]; then
@@ -122,7 +122,7 @@ shared=("$work/obj/ui_kit.o" "$work/obj/ui_sound.o" "$work/obj/game_shortcut.o" 
 link() { g++ "$@" $sdl_libs -lz -lcurl -static-libgcc -static-libstdc++; }
 
 # Box art (library) and online cheats (runners) download over HTTPS with the system libcurl (libcurl.so.4).
-link "$work/obj/windows_preview.o" "$work/obj/library_ui.o" "$work/obj/cover_fetch.o" "$work/obj/network.o" "$work/obj/lan_share.o" "${shared[@]}" -lcurl -o "$bin/ai1emu-library"
+link "$work/obj/windows_preview.o" "$work/obj/library_ui.o" "$work/obj/cover_fetch.o" "$work/obj/network.o" "$work/obj/lan_share.o" "$work/obj/desktop_update.o" "${shared[@]}" -lcurl -o "$bin/ai1emu-library"
 for core in mgba fceumm snes9x genesis-plus-gx pcsx-rearmed melonds; do
   link "$work/obj/core_runner.o" "${shared[@]}" "$cores/$core.a" -o "$bin/cores/$core"
 done
@@ -253,7 +253,7 @@ come back to the library:
                setup asks for the first time; BIOS, settings and memory cards go in data/pcsx2)
   Wii U        Cemu    (cemu folder; .wua, .wud, .wux or extracted games; settings, keys.txt
                and saves go in data/cemu; encrypted .wud / .wux need keys from your own console)
-DSi is not in the Linux build. This is a preview: expect rough edges.
+This is a preview: expect rough edges.
 
 Run:      ./ai1emu            (./ai1emu --fullscreen starts fullscreen; F11 toggles it)
 Portable: create an empty file named "portable" next to ai1emu to keep games, saves

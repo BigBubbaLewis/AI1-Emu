@@ -11,6 +11,28 @@
 #define STATUS_FORMAT SDL_PIXELFORMAT_ARGB8888
 #define STATUS_UPLOAD GL_BGRA
 #endif
+namespace {
+#ifdef __ANDROID__
+void bindBuffer(GLenum target,GLuint buffer){glBindBuffer(target,buffer);}
+#else
+#ifndef APIENTRY
+#define APIENTRY
+#endif
+void bindBuffer(GLenum target,GLuint buffer){using Fn=void(APIENTRY*)(GLenum,GLuint);static Fn f=reinterpret_cast<Fn>(SDL_GL_GetProcAddress("glBindBuffer"));if(f)f(target,buffer);}
+#endif
+// The emulator's renderer may leave pixel-transfer state changed (Azahar leaves a row length set),
+// which garbles AI1 Emu's menu uploads and screen grabs. This sets the defaults and puts them back.
+struct PixelTransfer{
+ bool pack;GLint row=0,skipPixels=0,skipRows=0,align=4,buffer=0;
+ explicit PixelTransfer(bool pack_):pack(pack_){
+  glGetIntegerv(pack?GL_PACK_ROW_LENGTH:GL_UNPACK_ROW_LENGTH,&row);glGetIntegerv(pack?GL_PACK_SKIP_PIXELS:GL_UNPACK_SKIP_PIXELS,&skipPixels);glGetIntegerv(pack?GL_PACK_SKIP_ROWS:GL_UNPACK_SKIP_ROWS,&skipRows);
+  glGetIntegerv(pack?GL_PACK_ALIGNMENT:GL_UNPACK_ALIGNMENT,&align);glGetIntegerv(pack?GL_PIXEL_PACK_BUFFER_BINDING:GL_PIXEL_UNPACK_BUFFER_BINDING,&buffer);
+  set(0,0,0,4);if(buffer)bindBuffer(pack?GL_PIXEL_PACK_BUFFER:GL_PIXEL_UNPACK_BUFFER,0);
+ }
+ void set(GLint r,GLint sp,GLint sr,GLint a){glPixelStorei(pack?GL_PACK_ROW_LENGTH:GL_UNPACK_ROW_LENGTH,r);glPixelStorei(pack?GL_PACK_SKIP_PIXELS:GL_UNPACK_SKIP_PIXELS,sp);glPixelStorei(pack?GL_PACK_SKIP_ROWS:GL_UNPACK_SKIP_ROWS,sr);glPixelStorei(pack?GL_PACK_ALIGNMENT:GL_UNPACK_ALIGNMENT,a);}
+ ~PixelTransfer(){set(row,skipPixels,skipRows,align);if(buffer)bindBuffer(pack?GL_PIXEL_PACK_BUFFER:GL_PIXEL_UNPACK_BUFFER,GLuint(buffer));}
+};
+}
 bool N64Video::open(bool coreProfile,std::string& error){
 #ifdef __ANDROID__
  (void)coreProfile;
@@ -18,7 +40,11 @@ bool N64Video::open(bool coreProfile,std::string& error){
  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,0);
 #else
  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,coreProfile?SDL_GL_CONTEXT_PROFILE_CORE:SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+#ifdef AI1_3DS
+ SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,4);SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3); // Azahar's OpenGL renderer
+#else
  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3);
+#endif
 #endif
  SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,1);SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE,8);
  window=SDL_CreateWindow(title.c_str(),SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,1280,720,SDL_WINDOW_OPENGL|SDL_WINDOW_SHOWN
@@ -60,8 +86,8 @@ bool N64Video::present(unsigned w,unsigned h,bool bottomLeft,float aspect){
  BindFramebuffer(GL_READ_FRAMEBUFFER,read);BindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);glClearColor(clear[0],clear[1],clear[2],clear[3]);glColorMask(mask[0],mask[1],mask[2],mask[3]);if(scissor)glEnable(GL_SCISSOR_TEST);
  SDL_GL_SwapWindow(window);return true;
 }
-void N64Video::status(const char* message){if(!statusRenderer)return;coreStatus(statusRenderer,message);glBindTexture(GL_TEXTURE_2D,color);glPixelStorei(GL_UNPACK_ALIGNMENT,4);glTexSubImage2D(GL_TEXTURE_2D,0,0,0,1280,720,STATUS_UPLOAD,GL_UNSIGNED_BYTE,statusSurface->pixels);glBindTexture(GL_TEXTURE_2D,0);present(1280,720,false,16.f/9.f);}
-void N64Video::showOverlay(){if(!statusRenderer)return;glBindTexture(GL_TEXTURE_2D,color);glPixelStorei(GL_UNPACK_ALIGNMENT,4);glTexSubImage2D(GL_TEXTURE_2D,0,0,0,1280,720,STATUS_UPLOAD,GL_UNSIGNED_BYTE,statusSurface->pixels);glBindTexture(GL_TEXTURE_2D,0);bool keep=stretch;stretch=false;present(1280,720,false,16.f/9.f);stretch=keep;}
+void N64Video::status(const char* message){if(!statusRenderer)return;coreStatus(statusRenderer,message);{PixelTransfer unpack(false);glBindTexture(GL_TEXTURE_2D,color);glPixelStorei(GL_UNPACK_ALIGNMENT,4);glTexSubImage2D(GL_TEXTURE_2D,0,0,0,1280,720,STATUS_UPLOAD,GL_UNSIGNED_BYTE,statusSurface->pixels);glBindTexture(GL_TEXTURE_2D,0);}present(1280,720,false,16.f/9.f);}
+void N64Video::showOverlay(){if(!statusRenderer)return;{PixelTransfer unpack(false);glBindTexture(GL_TEXTURE_2D,color);glPixelStorei(GL_UNPACK_ALIGNMENT,4);glTexSubImage2D(GL_TEXTURE_2D,0,0,0,1280,720,STATUS_UPLOAD,GL_UNSIGNED_BYTE,statusSurface->pixels);glBindTexture(GL_TEXTURE_2D,0);}bool keep=stretch;stretch=false;present(1280,720,false,16.f/9.f);stretch=keep;}
 void N64Video::corner(const SDL_Rect& area){
  if(!context||!statusSurface)return;
  cornerArea=SDL_Rect{0,0,0,0};
@@ -76,6 +102,7 @@ void N64Video::corner(const SDL_Rect& area){
   BindFramebuffer(GL_READ_FRAMEBUFFER,read);BindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
   if(!ok){DeleteFramebuffers(1,&cornerFbo);glDeleteTextures(1,&cornerTexture);cornerFbo=cornerTexture=0;glBindTexture(GL_TEXTURE_2D,texture);return;}
  }
+ PixelTransfer unpack(false);
  glBindTexture(GL_TEXTURE_2D,cornerTexture);glPixelStorei(GL_UNPACK_ALIGNMENT,4);glPixelStorei(GL_UNPACK_ROW_LENGTH,statusSurface->pitch/4);
  const Uint8* first=static_cast<const Uint8*>(statusSurface->pixels)+a.y*statusSurface->pitch+a.x*4;
  glTexSubImage2D(GL_TEXTURE_2D,0,0,0,a.w,a.h,STATUS_UPLOAD,GL_UNSIGNED_BYTE,first);
@@ -102,6 +129,7 @@ void N64Video::touchLayer(bool show){
   glGenTextures(1,&touchTexture);glBindTexture(GL_TEXTURE_2D,touchTexture);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1280,720,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
  }
+ PixelTransfer unpack(false);
  glBindTexture(GL_TEXTURE_2D,touchTexture);glPixelStorei(GL_UNPACK_ALIGNMENT,4);glPixelStorei(GL_UNPACK_ROW_LENGTH,statusSurface->pitch/4);
  glTexSubImage2D(GL_TEXTURE_2D,0,0,0,1280,720,GL_RGBA,GL_UNSIGNED_BYTE,statusSurface->pixels);
  glPixelStorei(GL_UNPACK_ROW_LENGTH,0);glBindTexture(GL_TEXTURE_2D,texture);
@@ -125,7 +153,7 @@ void N64Video::drawTouch(int screenW,int screenH){
 #endif
 bool N64Video::grab(std::vector<Uint32>& argb,int& w,int& h){
  if(!context||!lastW||!lastH)return false;w=int(lastW);h=int(lastH);std::vector<Uint32> rgba(size_t(w)*h);
- GLint read=0;glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);BindFramebuffer(GL_READ_FRAMEBUFFER,fbo);glPixelStorei(GL_PACK_ALIGNMENT,4);glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());BindFramebuffer(GL_READ_FRAMEBUFFER,read);
+ GLint read=0;glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);BindFramebuffer(GL_READ_FRAMEBUFFER,fbo);{PixelTransfer pack(true);glReadPixels(0,0,w,h,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());}BindFramebuffer(GL_READ_FRAMEBUFFER,read);
  argb.resize(rgba.size());
  for(int y=0;y<h;++y){int src=lastBottomLeft?h-1-y:y;for(int x=0;x<w;++x){Uint32 p=rgba[size_t(src)*w+x];Uint32 r=p&0xff,g=(p>>8)&0xff,b=(p>>16)&0xff;argb[size_t(y)*w+x]=0xff000000u|(r<<16)|(g<<8)|b;}}
  return true;

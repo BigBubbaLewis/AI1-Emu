@@ -25,6 +25,9 @@
 #include "save_drop.h"
 #include "autotune.h"
 #include "tune_options.h"
+#ifndef AI1_MENU_KEY
+#define AI1_MENU_KEY
+#endif
 static PerfOverlay perf;static CrispScaler crisp;
 // AI1 AutoTune: this launch's mode and overrides, the options the core declared, and whether
 // saves are off (a test). selfPath/gameArg/coverArg: to start this runner again (Switch chainload).
@@ -69,7 +72,7 @@ extern "C" bool ai1CoreAbortRequested(){
  // While loading, + and - together cancel; once the game runs they open the menu instead.
  padUpdate(&abortPad);auto abortHeld=padGetButtons(&abortPad);
  if((!running&&(abortHeld&(HidNpadButton_Plus|HidNpadButton_Minus))==(HidNpadButton_Plus|HidNpadButton_Minus))||!appletMainLoop()){quit=true;return true;}
- if(frameStarted&&now-frameStarted>5000){abortError="DS frame timed out. See logs/core-nds.log (or core-dsi.log).";quit=true;logMessage(RETRO_LOG_ERROR,"Frame exceeded five seconds; cooperative abort requested\n");return true;}
+ if(frameStarted&&now-frameStarted>5000){abortError="DS frame timed out. See logs/core-nds.log.";quit=true;logMessage(RETRO_LOG_ERROR,"Frame exceeded five seconds; cooperative abort requested\n");return true;}
  return false;
 }
 static void definitions(const retro_core_option_definition* defs){autotune::declare(declared,defs);if(defs)for(auto* d=defs;d->key;++d)if(d->default_value)options[d->key]=d->default_value;}
@@ -175,7 +178,7 @@ static void returnToLibrary(const std::string& message){if(!message.empty()){std
  if(message.empty()&&!relaunchMode.empty())autotune::requestRelaunch(root,gameArg,relaunchMode);
 #endif
  envSetNextLoad("sdmc:/switch/ai1emu/AI1Emu.nro","sdmc:/switch/ai1emu/AI1Emu.nro");}
-static uint32_t padBits(uint64_t b){static const std::pair<uint64_t,uint32_t> keys[]={{HidNpadButton_A,pad::A},{HidNpadButton_B,pad::B},{HidNpadButton_X,pad::X},{HidNpadButton_Y,pad::Y},{HidNpadButton_L,pad::L},{HidNpadButton_R,pad::R},{HidNpadButton_ZL,pad::ZL},{HidNpadButton_ZR,pad::ZR},{HidNpadButton_Plus,pad::Plus},{HidNpadButton_Minus,pad::Minus},{HidNpadButton_Up,pad::Up},{HidNpadButton_Down,pad::Down},{HidNpadButton_Left,pad::Left},{HidNpadButton_Right,pad::Right},{HidNpadButton_StickL,pad::LStick},{HidNpadButton_StickR,pad::RStick}};uint32_t bits=0;for(auto& k:keys)if(b&k.first)bits|=k.second;return bits;}
+static uint32_t padBits(uint64_t b){static const std::pair<uint64_t,uint32_t> keys[]={{HidNpadButton_A,pad::A},{HidNpadButton_B,pad::B},{HidNpadButton_X,pad::X},{HidNpadButton_Y,pad::Y},{HidNpadButton_L,pad::L},{HidNpadButton_R,pad::R},{HidNpadButton_ZL,pad::ZL},{HidNpadButton_ZR,pad::ZR},{HidNpadButton_Plus,pad::Plus},{HidNpadButton_Minus,pad::Minus},{HidNpadButton_Up,pad::Up},{HidNpadButton_Down,pad::Down},{HidNpadButton_Left,pad::Left},{HidNpadButton_Right,pad::Right},{HidNpadButton_StickL,pad::LStick},{HidNpadButton_StickR,pad::RStick} AI1_MENU_KEY};uint32_t bits=0;for(auto& k:keys)if(b&k.first)bits|=k.second;return bits;}
 int main(int argc,char** argv){
 #ifdef __ANDROID__
  android::prepareProcess();
@@ -190,7 +193,6 @@ int main(int argc,char** argv){
  if(noSaves)saveDir=autotune::prepareScratchSaves(root,isDualScreen(platform)?prefix+".files":"");
  fs::create_directories(saveDir);fs::create_directories(systemDir);fs::create_directories(fs::path(prefix).parent_path());
  fs::create_directories(root+"logs");logPath=root+"logs/core-"+platformInfo(platform).slug+".log";{std::ofstream log(logPath);log<<"AI1 Emu 0.5 core launch\nPlatform: "<<platformInfo(platform).slug<<"\nROM: "<<game<<"\nData root: "<<root<<"\nApplet type: "<<int(appletGetAppletType())<<"\n";}
- if(platform==Platform::DSi){for(const char* name:{"dsi_bios7.bin","dsi_bios9.bin","dsi_firmware.bin","dsi_nand.bin"})if(!fs::exists(systemDir+"/"+name)){returnToLibrary("DSi requires your own BIOS, firmware and NAND in system/dsi. DSi states are unsupported.");return 1;}}
  if(platform==Platform::SegaCD){bool bios=false;for(const char* name:{"bios_CD_U.bin","bios_CD_E.bin","bios_CD_J.bin"})bios=bios||fs::exists(systemDir+"/"+name);if(!bios){returnToLibrary("Sega CD needs your own BIOS in system/segacd/: bios_CD_U.bin (US), bios_CD_E.bin (Europe) or bios_CD_J.bin (Japan).");return 1;}}
  padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&padState);padInitializeDefault(&abortPad);hidInitializeTouchScreen();
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO)!=0){returnToLibrary("Core could not initialize SDL.");return 1;}
@@ -223,7 +225,6 @@ int main(int argc,char** argv){
 #ifdef __ANDROID__
  touchpad::start(renderer,touchpad::Classic,opt.rewind);
 #endif
- if(platform==Platform::DSi){opt.states=false;opt.statesNote="DSi save states are not supported by this emulator. Your game's own saves still work.";}
  hooks.importSave=[&](const std::string& file){if(session)dropSave(file,*session,prefix,false,persist);};
  GameSession menu(renderer,root,game,platform,prefix,cover,hooks,opt);session=&menu;running=true;
 #ifndef __SWITCH__

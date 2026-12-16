@@ -13,7 +13,10 @@ namespace pad {
 enum : uint32_t {
  A = 1u << 0, B = 1u << 1, X = 1u << 2, Y = 1u << 3, L = 1u << 4, R = 1u << 5, ZL = 1u << 6, ZR = 1u << 7,
  Plus = 1u << 8, Minus = 1u << 9, Up = 1u << 10, Down = 1u << 11, Left = 1u << 12, Right = 1u << 13,
- LStick = 1u << 14, RStick = 1u << 15
+ LStick = 1u << 14, RStick = 1u << 15,
+ // Windows / Linux / Android only: Esc or the controller's Home button. Opens the game menu
+ // without pressing a game button (Switch uses + and - together).
+ Menu = 1u << 16
 };
 }
 
@@ -24,8 +27,16 @@ namespace ui {
 extern bool keyboardHints;
 // A game controller is plugged in (always true on Switch). Without one, desktop hints use key names only.
 extern bool controllerConnected;
+// A game's menu is open (desktop: Esc then means Back instead of opening the menu).
+extern bool gameMenuOpen;
+#if !defined(__SWITCH__) && !defined(__ANDROID__)
+constexpr bool menuKeyAlone = true; // Esc / the Home button open the game menu on their own
+#else
+constexpr bool menuKeyAlone = false;
+#endif
 // The label to show for a controller label such as "A", "ZL" or "+ -" (space-separated
-// labels are translated one by one; "+ -" together becomes "Tab").
+// labels are translated one by one; "+ -" (open the game menu) becomes "Esc", or "Home" for
+// a controller on Windows and Linux).
 std::string keyLabel(const std::string& padLabel);
 
 struct Theme {

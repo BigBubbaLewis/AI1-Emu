@@ -21,7 +21,7 @@
 struct LibraryUI {
  enum TabId { TabHome = 0, TabLibrary = 1, TabSettings = 2 };
  static constexpr int tabCount = 3;
- enum Section { SecLibrary, SecGameplay, SecControls, SecThemes, SecSound, SecDisplay, SecUpdates, SecMap, SecAwards, SecAbout, SectionCount };
+ enum Section { SecLibrary, SecGameplay, SecControls, SecThemes, SecSound, SecDisplay, SecUpdates, SecAwards, SecAbout, SectionCount };
  struct Command {
   enum Type { None, Launch, Quit, Search, Update, AddFolder, WifiGames, ForgetDevices } type = None;
   std::string path;
@@ -108,13 +108,6 @@ struct LibraryUI {
  void coverArrived(const std::string& pathWithoutExtension); // reload a downloaded cover
  size_t coverScan = 0;
 
- // Map (Settings > Game map)
- struct MapBlock { int platform = 0; int known = 0; int owned = 0; int x = 0, w = 0; std::unordered_map<std::string, int> index; std::vector<SDL_Rect> dots; };
- std::vector<MapBlock> mapBlocks;
- int mapState = 0, mapKnown = 0, mapCell = 3, mapTop = 0, mapHeight = 0;
- std::string mapSignature;
- std::vector<std::pair<int, int>> mapOwned;
-
  // About: SD card breakdown, measured once per session on a background thread.
  struct StorageItem { std::string name; uintmax_t bytes = 0; SDL_Color color{255, 255, 255, 255}; };
  std::vector<StorageItem> storage;
@@ -197,7 +190,6 @@ private:
  void drawSection(int x, int y, int w, int h);
  void drawControls(int x, int y, int w, int h);
  void drawThemes(int x, int y, int w, int h);
- void drawMap(int x, int y, int w, int h);
  void drawAbout(int x, int y, int w, int h);
  void drawAwards(int x, int y, int w, int h);
  void drawCover(const std::string& game, int x, int y, int w, int h, int radius, SDL_Color under, bool showStar);
@@ -209,6 +201,4 @@ private:
  void toggle(int x, int y, bool on);
  void padButton(int cx, int cy, int radius, const char* label, uint32_t bit, bool accent = false);
  void padPill(int x, int y, int w, int h, const char* label, uint32_t bit);
- void loadMap();
- void layoutMap(int left, int width, int top, int maxHeight);
 };

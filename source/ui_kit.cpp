@@ -353,10 +353,12 @@ void Painter::gradient(int x, int y, int w, int h, SDL_Color top, SDL_Color bott
 
 bool keyboardHints = false;
 bool controllerConnected = true;
+bool gameMenuOpen = false;
 
 std::string keyLabel(const std::string& padLabel) {
+ if (padLabel == "+ -" && menuKeyAlone) return keyboardHints ? "Esc" : "Home";
  if (!keyboardHints) return padLabel;
- if (padLabel == "+ -") return "Tab";
+ if (padLabel == "+ -") return "Esc";
  if (padLabel == "Touch") return "Click";
  if (padLabel.size() > 6 && padLabel.compare(padLabel.size() - 6, 6, " stick") == 0) return padLabel; // no key moves a stick
  static const std::pair<const char*, const char*> keys[] = {

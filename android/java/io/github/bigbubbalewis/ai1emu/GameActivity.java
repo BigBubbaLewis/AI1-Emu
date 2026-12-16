@@ -55,7 +55,7 @@ public class GameActivity extends SDLActivity {
         android.graphics.drawable.Icon icon = null;
         if (iconPng != null && !iconPng.isEmpty()) {
             android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(iconPng);
-            if (b != null) icon = android.graphics.drawable.Icon.createWithBitmap(b);
+            if (b != null) icon = android.graphics.drawable.Icon.createWithAdaptiveBitmap(adaptiveIcon(b));
         }
         if (icon == null) icon = android.graphics.drawable.Icon.createWithResource(a, a.getApplicationInfo().icon);
         String label = name.length() > 24 ? name.substring(0, 24) : name;
@@ -67,6 +67,39 @@ public class GameActivity extends SDLActivity {
             return "Could not add the shortcut";
         }
         return "";
+    }
+
+    /** A full-size home-screen icon from a cover: the whole cover in the 72 dp middle that
+     *  launchers show, over a darker, enlarged copy of itself, so no blank tile shows around it.
+     *  (The cover file is square with clear margins; those are trimmed first.) */
+    static android.graphics.Bitmap adaptiveIcon(android.graphics.Bitmap cover) {
+        int w = cover.getWidth(), h = cover.getHeight();
+        int[] px = new int[w * h];
+        cover.getPixels(px, 0, w, 0, 0, w, h);
+        int left = w, top = h, right = -1, bottom = -1;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                if ((px[y * w + x] >>> 24) > 16) {
+                    if (x < left) left = x; if (x > right) right = x;
+                    if (y < top) top = y; if (y > bottom) bottom = y;
+                }
+        if (right < left || bottom < top) { left = 0; top = 0; right = w - 1; bottom = h - 1; }
+        android.graphics.Rect src = new android.graphics.Rect(left, top, right + 1, bottom + 1);
+        int cw = src.width(), ch = src.height();
+        final int canvasSize = 432, view = 288; // 108 dp and its visible 72 dp at 4 px per dp
+        android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(canvasSize, canvasSize, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(out);
+        android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        // Background: the cover enlarged to fill everything, dimmed.
+        float fill = Math.max((float) canvasSize / cw, (float) canvasSize / ch);
+        float fw = cw * fill, fh = ch * fill;
+        c.drawBitmap(cover, src, new android.graphics.RectF((canvasSize - fw) / 2, (canvasSize - fh) / 2, (canvasSize + fw) / 2, (canvasSize + fh) / 2), paint);
+        c.drawColor(0x99000000);
+        // Foreground: the whole cover, as large as fits in the visible middle.
+        float fit = Math.min((float) view / cw, (float) view / ch);
+        float dw = cw * fit, dh = ch * fit;
+        c.drawBitmap(cover, src, new android.graphics.RectF((canvasSize - dw) / 2, (canvasSize - dh) / 2, (canvasSize + dw) / 2, (canvasSize + dh) / 2), paint);
+        return out;
     }
 
     private static final int PICK = 78;

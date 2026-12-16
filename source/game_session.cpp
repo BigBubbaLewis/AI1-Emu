@@ -137,7 +137,7 @@ bool GameSession::update(uint32_t held, uint32_t down, bool cornerTap) {
  const uint32_t chord = pad::Plus | pad::Minus;
  if (opt.launch.bench) {
   // An AutoTune test: the game plays by itself; B, + and - or a corner tap stop the run.
-  if (!benchDone && ((down & pad::B) || ((held & chord) == chord && (down & chord)) || cornerTap)) cancelBench();
+  if (!benchDone && ((down & (pad::B | pad::Menu)) || ((held & chord) == chord && (down & chord)) || cornerTap)) cancelBench();
   return !quitRequested;
  }
  // Speed watch (AutoTune monitor): one reading per second of real play.
@@ -149,7 +149,7 @@ bool GameSession::update(uint32_t held, uint32_t down, bool cornerTap) {
   monFrames = 0;
   if (monitor.takeAlarm()) onStruggle();
  }
- if (((held & chord) == chord && (down & chord)) || cornerTap) {
+ if (((held & chord) == chord && (down & chord)) || (down & pad::Menu) || cornerTap) {
   if (open) closeMenu(); else openMenu();
   return !quitRequested;
  }
@@ -263,6 +263,7 @@ void GameSession::refreshImports() {
 }
 
 void GameSession::openMenu() {
+ ui::gameMenuOpen = true;
  open = true;
  paneFocus = false;
  item = Resume;
@@ -282,6 +283,7 @@ void GameSession::openMenu() {
 }
 
 void GameSession::closeMenu() {
+ ui::gameMenuOpen = false;
  open = false;
  confirm = NoDialog;
  if (settingsDirty) { saveSettings(); settingsDirty = false; }
@@ -1136,7 +1138,7 @@ void GameSession::drawPane(int x, int y, int w, int h) {
   p.circle(x + w / 2, y + 300, 58, t.surf);
   p.icon(Icon::Play, x + w / 2 + 3, y + 300, 52, t.acc);
   p.text("Paused", x, y + 382, 24, t.text, ui::Heavy, w, ui::AlignCenter);
-  p.text(ui::keyboardHints ? "Press " + ui::keyLabel("B") + " or " + ui::keyLabel("+ -") + " to keep playing." : std::string("Press B, or + and - together, to keep playing."), x, y + 418, 16, t.muted, ui::Medium, w, ui::AlignCenter);
+  p.text(ui::keyboardHints ? std::string("Press Esc to keep playing.") : ui::menuKeyAlone ? std::string("Press B or Home to keep playing.") : std::string("Press B, or + and - together, to keep playing."), x, y + 418, 16, t.muted, ui::Medium, w, ui::AlignCenter);
   break;
  }
  case SaveState: case LoadState:
@@ -1253,7 +1255,7 @@ void GameSession::drawPane(int x, int y, int w, int h) {
    int index = remapButtonIndex(buttons[i].first);
    for (int k = 0; k < targetCount; ++k) if (targets[k].first == index) { buttonList[i] = k; remapOf[i] = index; }
   }
-  std::vector<Row> shortcuts = {{"+ -", keys ? "Open this menu" : "Press together to open this menu"}};
+  std::vector<Row> shortcuts = {{"+ -", keys || ui::menuKeyAlone ? "Open this menu" : "Press together to open this menu"}};
   if (opt.n64 || opt.triggerButtons || triggersRemapped()) { shortcuts.push_back({"- ZR", "Quick save to Slot 1"}); shortcuts.push_back({"- ZL", "Quick load Slot 1"}); }
   else { shortcuts.push_back({"ZR", "Quick save to Slot 1"}); shortcuts.push_back({"ZL", "Quick load Slot 1"}); }
   if (opt.hotkeys) { shortcuts.push_back({"R3", settings.ffToggle ? "Fast forward on / off" : "Hold to fast forward"}); if (opt.rewind) shortcuts.push_back({"L3", "Hold to rewind"}); }
@@ -1398,7 +1400,8 @@ void GameSession::startAutoTune() {
  size_t n = hooks.serializeSize();
  std::vector<char> state(n);
  autotune::clearRun(root);
- if (!n || n > 64u * 1024 * 1024 || !hooks.serialize(state.data(), n) || !writeFile(autotune::startStatePath(root), state.data(), n)) { toast("Couldn't keep your place, so AutoTune didn't start", Icon::Info); return; }
+ // Up to 256 MB: 3DS starting points hold much more memory than other consoles'.
+ if (!n || n > 256u * 1024 * 1024 || !hooks.serialize(state.data(), n) || !writeFile(autotune::startStatePath(root), state.data(), n)) { toast("Couldn't keep your place, so AutoTune didn't start", Icon::Info); return; }
  autotune::Run run;
  run.game = game;
  run.platform = int(platform);

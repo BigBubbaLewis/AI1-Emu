@@ -62,6 +62,10 @@ int main() {
  uint32_t size = ico[14] | (ico[15] << 8) | (ico[16] << 16) | (uint32_t(ico[17]) << 24);
  uint32_t offset = ico[18] | (ico[19] << 8) | (ico[20] << 16) | (uint32_t(ico[21]) << 24);
  assert(offset == 22 && size == ico.size() - 22 && ico[22] == 0x89 && ico[23] == 'P');
+ // An .ico picture beside a game (a PC library cover) also makes the shortcut icon.
+ auto fromIco = shortcut::squareIcon((dir / "game").string(), 64);
+ assert(fromIco.size() == size_t(64) * 64 * 4);
+ assert(fromIco[(32 * 64 + 32) * 4 + 3] == 255 && fromIco[3] == 0); // picture in the middle, clear above
 
  // Switch launcher: the stub's NACP title becomes the game's name in every language, and
  // nothing else changes.

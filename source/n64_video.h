@@ -38,7 +38,12 @@ public:
  static void (*procedure(const char* name))(){return reinterpret_cast<void(*)()>(SDL_GL_GetProcAddress(name));}
  const char* version()const{return reinterpret_cast<const char*>(glGetString(GL_VERSION));}
 private:
+#ifdef AI1_3DS
+ // The 3DS core's large-screen layout (big top screen, small touch screen) is 1920 x 960 at 1x.
+ static constexpr int width=1920,height=960;
+#else
  static constexpr int width=1280,height=960;
+#endif
  SDL_Window* window=nullptr;SDL_GLContext context=nullptr;
  SDL_Surface* statusSurface=nullptr;SDL_Renderer* statusRenderer=nullptr;
  GLuint fbo=0,color=0,depth=0,cornerFbo=0,cornerTexture=0;SDL_Rect cornerArea{0,0,0,0};

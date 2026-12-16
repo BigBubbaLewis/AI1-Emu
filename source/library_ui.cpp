@@ -47,11 +47,11 @@ std::string clockNow() {
  return s;
 }
 const char* sectionName(int s) {
- static const char* n[] = {"Library", "Gameplay", "Controls", "Themes", "Sound", "Display", "Updates", "Game map", "Achievements", "About"};
+ static const char* n[] = {"Library", "Gameplay", "Controls", "Themes", "Sound", "Display", "Updates", "Achievements", "About"};
  return n[s];
 }
 Icon sectionIcon(int s) {
- static const Icon i[] = {Icon::Grid, Icon::Play, Icon::Pad, Icon::Palette, Icon::Volume, Icon::Display, Icon::Update, Icon::Map, Icon::Star, Icon::Info};
+ static const Icon i[] = {Icon::Grid, Icon::Play, Icon::Pad, Icon::Palette, Icon::Volume, Icon::Display, Icon::Update, Icon::Star, Icon::Info};
  return i[s];
 }
 const char* sortName(int s) { static const char* n[] = {"Recently played", "Title A\xE2\x80\x93Z", "Title Z\xE2\x80\x93" "A", "Most played"}; return n[std::clamp(s, 0, 3)]; }
@@ -521,7 +521,7 @@ static std::string gameTdbCover(const std::string& game) {
   std::string product = ncch.substr(0x50, 10); // e.g. "KTR-P-BD3E"
   if (product[3] != '-' || product[5] != '-') return "";
   id = product.substr(6, 4); kind = "3ds/box";
- } else if ((platform == Platform::DS || platform == Platform::DSi) && (ext == ".nds" || ext == ".dsi")) {
+ } else if (platform == Platform::DS && ext == ".nds") {
   id = read(0x0C, 4); kind = "ds/box";
  } else if (platform == Platform::GameCube || platform == Platform::Wii) {
   uint64_t at = 0;
@@ -1531,7 +1531,7 @@ void LibraryUI::drawLibrary() {
                        : pl == Platform::Wii ? "Wii: .wbfs, .rvz, .iso or .wad. Opens in Dolphin."
                        : pl == Platform::PS2 ? "PS2: .iso, .chd, .cso or .gz in roms/ps2/. Opens in PCSX2, which needs your own PS2 BIOS."
                        : pl == Platform::WiiU ? "Wii U: .wua, .wud, .wux, or an extracted game folder (code/*.rpx). Opens in Cemu."
-                       : pl == Platform::N64 ? "N64: .z64, .v64 or .n64" : pl == Platform::DS ? "DS: .nds" : pl == Platform::DSi ? "DSi: .dsi, or .nds in roms/dsi/" : "";
+                       : pl == Platform::N64 ? "N64: .z64, .v64 or .n64" : pl == Platform::DS ? "DS: .nds" : "";
    if (!formats.empty()) p.text(formats, gx, 414, 15, t.muted, ui::Bold, 828, ui::AlignCenter);
   } else {
    p.text(query.empty() ? (filter == 1 ? "No favourites yet" : "No games here") : "No games match \"" + query + "\"", gx, 300, 22, t.text, ui::Heavy, 828, ui::AlignCenter);
@@ -1651,7 +1651,6 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
  auto& t = p.theme;
  if (section == SecControls) { drawControls(x, y, w, h); return; }
  if (section == SecThemes) { drawThemes(x, y, w, h); return; }
- if (section == SecMap) { drawMap(x, y, w, h); return; }
  if (section == SecAbout) { drawAbout(x, y, w, h); return; }
  if (section == SecAwards) { drawAwards(x, y, w, h); return; }
  struct RowDef { std::string label, sub; int kind; std::vector<std::string> options; int value; };
@@ -1929,7 +1928,7 @@ void LibraryUI::drawControls(int x, int y, int w, int h) {
  p.round(rx, y, rw, h, rr, t.surf);
  struct Row { const char* keys; const char* label; };
  static const Row library[] = {{"L R", "Change tab"}, {"A", "Play"}, {"Y", "Favourite"}, {"X", "Search"}, {"ZL ZR", "Change console"}, {"-", "Change sort"}};
- static const Row game[] = {{"+ -", "Together: open the game menu"}, {"ZR ZL", "Quick save / quick load"}, {"R3", "Fast forward"}, {"L3", "Rewind (hold)"}};
+ static const Row game[] = {{"+ -", ui::menuKeyAlone ? "Open the game menu" : "Together: open the game menu"}, {"ZR ZL", "Quick save / quick load"}, {"R3", "Fast forward"}, {"L3", "Rewind (hold)"}};
  int ly = y + 22;
  auto list = [&](const char* heading, const Row* rows, int n) {
   p.text(heading, rx + 22, ly, 16, t.muted, ui::Bold, rw - 44);
@@ -1946,137 +1945,6 @@ void LibraryUI::drawControls(int x, int y, int w, int h) {
  };
  list("In the library", library, 6);
  list("While playing", game, 4);
-}
-
-// ------------------------------------------------------------------ Map
-void LibraryUI::loadMap() {
- mapBlocks.clear();
- mapKnown = 0;
- for (auto& info : platforms()) {
-  MapBlock block;
-  block.platform = int(info.id);
-  std::ifstream in(retroverseAssets() + info.slug + "-database.tsv");
-  std::string line;
-  int n = 0;
-  while (std::getline(in, line)) {
-   size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1), c = b == std::string::npos ? b : line.find('\t', b + 1);
-   if (a == std::string::npos || b == std::string::npos || c == std::string::npos) continue;
-   std::string title = line.substr(c + 1);
-   if (!title.empty() && title.back() == '\r') title.pop_back();
-   block.index.emplace(title, n);
-   ++n;
-  }
-  block.known = n;
-  mapKnown += n;
-  mapBlocks.push_back(std::move(block));
- }
-}
-
-void LibraryUI::layoutMap(int left, int width, int top, int maxHeight) {
- mapTop = top;
- const int gap = 6;
- int cell = 4, rows = 0;
- const int gaps = gap * std::max(0, int(mapBlocks.size()) - 1);
- for (; cell >= 2; --cell) {
-  int maxRows = maxHeight / cell;
-  for (int candidate = 1; candidate <= maxRows; ++candidate) {
-   int total = gaps;
-   for (auto& b : mapBlocks) total += ((b.known + candidate - 1) / candidate) * cell;
-   if (total <= width) { rows = candidate; break; }
-  }
-  if (rows) break;
- }
- if (!rows) { cell = 2; rows = maxHeight / 2; }
- mapCell = cell;
- mapHeight = rows * cell;
- int total = gaps;
- for (auto& b : mapBlocks) total += ((b.known + rows - 1) / rows) * cell;
- int x = left + std::max(0, (width - total) / 2);
- for (auto& b : mapBlocks) {
-  int cols = (b.known + rows - 1) / rows;
-  b.x = x; b.w = cols * cell;
-  b.dots.clear();
-  b.dots.reserve(size_t(b.known));
-  for (int j = 0; j < b.known; ++j) { int col = j / rows, row = j % rows; b.dots.push_back({x + col * cell, mapTop + mapHeight - (row + 1) * cell, cell - 1, cell - 1}); }
-  x += b.w + gap;
- }
-}
-
-void LibraryUI::drawMap(int x, int y, int w, int h) {
- auto& p = paint;
- auto& t = p.theme;
- int rr = p.radius(16);
- p.shadow(x, y, w, h, rr, 1);
- p.round(x, y, w, h, rr, t.surf);
- p.text("Every known release", x + 24, y + 20, 22, t.text, ui::Heavy, 500);
- if (mapState == 0) { p.text("Loading the release lists...", x, y + h / 2, 18, t.muted, ui::Bold, w, ui::AlignCenter); mapState = 1; return; }
- if (mapState == 1) { loadMap(); layoutMap(x + 24, w - 48, y + 96, h - 190); mapState = 2; }
- auto locate = [&](const std::string& game) -> std::pair<int, int> {
-  auto pl = detectPlatform(game);
-  auto title = gameTitle(game);
-  auto find = [&](Platform platform) -> std::pair<int, int> {
-   for (size_t i = 0; i < mapBlocks.size(); ++i) {
-    auto& b = mapBlocks[i];
-    if (b.platform != int(platform)) continue;
-    auto hit = b.index.find(title);
-    if (hit != b.index.end()) return {int(i), hit->second};
-   }
-   return {-1, -1};
-  };
-  auto hit = find(pl);
-  if (hit.first < 0 && (pl == Platform::GB || pl == Platform::GBC)) hit = find(pl == Platform::GB ? Platform::GBC : Platform::GB);
-  return hit;
- };
- std::string signature = std::to_string(all.size()) + (all.empty() ? std::string() : "|" + all.front() + "|" + all.back());
- if (signature != mapSignature) {
-  mapSignature = signature;
-  mapOwned.clear();
-  for (auto& b : mapBlocks) b.owned = 0;
-  std::set<std::pair<int, int>> marked;
-  for (auto& game : all) { auto hit = locate(game); if (hit.first >= 0 && marked.insert(hit).second) { mapOwned.push_back(hit); ++mapBlocks[size_t(hit.first)].owned; } }
- }
- std::string own = "You have " + commas((long long)mapOwned.size()) + " of " + commas(mapKnown);
- int ow = p.measure(own, 17, ui::Bold);
- p.text(own, x + w - 24 - ow, y + 24, 17, t.acc, ui::Bold);
- p.text("One dot per release in the lists bundled with the app. Bright dots are games you have.", x + 24, y + 56, 14, t.muted, ui::Medium, w - 48);
- bool any = !mapOwned.empty();
- for (auto& b : mapBlocks) {
-  SDL_Color c = ui::consoleColor(b.platform);
-  SDL_SetRenderDrawColor(r, c.r, c.g, c.b, any ? 70 : 150);
-  if (!b.dots.empty()) SDL_RenderFillRects(r, b.dots.data(), int(b.dots.size()));
- }
- for (auto& owned : mapOwned) {
-  auto& b = mapBlocks[size_t(owned.first)];
-  const SDL_Rect& d = b.dots[size_t(owned.second)];
-  SDL_Color c = ui::consoleColor(b.platform);
-  p.fill(d.x - 2, d.y - 2, d.w + 4, d.h + 4, c);
- }
- std::string sel = gridIndex < view.size() ? view[gridIndex] : "";
- if (!sel.empty()) {
-  auto hit = locate(sel);
-  if (hit.first >= 0) {
-   const SDL_Rect& d = mapBlocks[size_t(hit.first)].dots[size_t(hit.second)];
-   int cx = d.x + d.w / 2, cy = d.y + d.h / 2;
-   float pulse = .5f + .5f * std::sin(tick * .12f);
-   p.circle(cx, cy, 10 + int(pulse * 4), ui::alpha(t.text, Uint8(40 + pulse * 60)));
-   p.circle(cx, cy, 5, t.text);
-   std::string label = ui::prettyTitle(gameTitle(sel));
-   int lw = std::min(w - 48, p.measure(label, 14, ui::Bold) + 26);
-   int lx = std::clamp(cx - lw / 2, x + 24, x + w - 24 - lw), ly = cy - 44 < mapTop ? cy + 14 : cy - 44;
-   p.round(lx, ly, lw, 30, 15, t.text);
-   p.text(label, lx, ly + 7, 14, t.bg, ui::Bold, lw, ui::AlignCenter);
-  }
- }
- int lx = x + 24, ly = mapTop + mapHeight + 14;
- for (auto& b : mapBlocks) {
-  const auto& info = platformInfo(Platform(b.platform));
-  std::string label = std::string(info.shortName) + "  " + commas(b.owned) + " / " + commas(b.known);
-  int tw = p.measure(label, 13, b.owned ? ui::Bold : ui::Medium) + 18;
-  if (lx + tw > x + w - 24) { lx = x + 24; ly += 22; }
-  p.circle(lx + 5, ly + 8, 5, ui::consoleColor(b.platform));
-  p.text(label, lx + 16, ly, 13, b.owned ? t.text : t.muted, b.owned ? ui::Bold : ui::Medium, tw);
-  lx += tw + 14;
- }
 }
 
 // ------------------------------------------------------------------ About + SD card

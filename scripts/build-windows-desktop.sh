@@ -147,7 +147,7 @@ printf '1 24 "app.manifest"\n1 ICON "ai1emu.ico"\n' >"$work/obj/app.rc"
 
 # --- Frontend objects -----------------------------------------------------------------
 cxx() { "$CXX" -std=c++17 -O2 -DRETROVERSE_WINDOWS_PREVIEW -DAI1EMU_DESKTOP_NETWORK -DAI1EMU_WINDOWS_GAMES $sdl_cflags -Ivendor/mgba/src/platform/libretro "$@"; }
-front=(windows_preview library_ui ui_sound ui_kit app_data game_session game_shortcut achievements autotune hw_info online_cheats game_database platform_library core_runner n64_runner n64_video cover_fetch network https_get lan_share)
+front=(windows_preview library_ui ui_sound ui_kit app_data game_session game_shortcut achievements autotune hw_info online_cheats game_database platform_library core_runner n64_runner n64_video cover_fetch network https_get lan_share desktop_update)
 pids=()
 for s in "${front[@]}"; do
   if [ ! -f "$work/obj/$s.o" ] || [ "source/$s.cpp" -nt "$work/obj/$s.o" ] || [ -n "$(find source -name '*.h' -newer "$work/obj/$s.o" -print -quit)" ]; then
@@ -158,11 +158,17 @@ done
 if [ ! -f "$work/obj/psp_runner.o" ] || [ "source/n64_runner.cpp" -nt "$work/obj/psp_runner.o" ] || [ -n "$(find source -name '*.h' -newer "$work/obj/psp_runner.o" -print -quit)" ]; then
   cxx -DAI1_PSP -c source/n64_runner.cpp -o "$work/obj/psp_runner.o" & pids+=($!)
 fi
+# The 3DS runner is the N64 runner built with AI1_3DS. Azahar's official libretro core
+# (azahar_libretro.dll, unmodified, not linked) is opened beside it at run time (core_shim.cpp).
+stale() { [ ! -f "$1" ] || [ "$2" -nt "$1" ] || [ -n "$(find source -name '*.h' -newer "$1" -print -quit)" ]; }
+if stale "$work/obj/3ds_runner.o" source/n64_runner.cpp; then cxx -DAI1_3DS -DAI1_SHIM_AZAHAR -c source/n64_runner.cpp -o "$work/obj/3ds_runner.o" & pids+=($!); fi
+if stale "$work/obj/3ds_video.o" source/n64_video.cpp; then cxx -DAI1_3DS -c source/n64_video.cpp -o "$work/obj/3ds_video.o" & pids+=($!); fi
+if stale "$work/obj/3ds_shim.o" source/core_shim.cpp; then cxx -DAI1_SHIM_AZAHAR -c source/core_shim.cpp -o "$work/obj/3ds_shim.o" & pids+=($!); fi
 for p in "${pids[@]}"; do wait "$p"; done
 shared=("$work/obj/ui_kit.o" "$work/obj/ui_sound.o" "$work/obj/game_shortcut.o" "$work/obj/achievements.o" "$work/obj/app_data.o" "$work/obj/game_session.o" "$work/obj/autotune.o" "$work/obj/hw_info.o" "$work/obj/online_cheats.o" "$work/obj/game_database.o" "$work/obj/platform_library.o" "$work/obj/https_get.o")
 link() { "$CXX" -static -s "$@" -L"$work/zlib/lib" $sdl_libs -lz -lwinhttp -lshlwapi -lws2_32 -lole32 -luuid -lshell32 -mwindows; }
 
-link "$work/obj/windows_preview.o" "$work/obj/library_ui.o" "$work/obj/cover_fetch.o" "$work/obj/network.o" "$work/obj/lan_share.o" "${shared[@]}" "$work/obj/app-res.o" -lwinhttp -o "$bin/AI1Emu.exe"
+link "$work/obj/windows_preview.o" "$work/obj/library_ui.o" "$work/obj/cover_fetch.o" "$work/obj/network.o" "$work/obj/lan_share.o" "$work/obj/desktop_update.o" "${shared[@]}" "$work/obj/app-res.o" -lwinhttp -o "$bin/AI1Emu.exe"
 for core in mgba fceumm snes9x genesis-plus-gx pcsx-rearmed melonds; do
   link "$work/obj/core_runner.o" "${shared[@]}" "$cores/$core.a" "$work/obj/app-res.o" -lpsapi -o "$bin/cores/$core.exe"
 done
@@ -170,6 +176,7 @@ link "$work/obj/n64_runner.o" "$work/obj/n64_video.o" "${shared[@]}" "$cores/mup
 ff="$ppsspp_src/ffmpeg/Windows/x86_64/lib"
 link "$work/obj/psp_runner.o" "$work/obj/n64_video.o" "${shared[@]}" "$cores/ppsspp.a" "$work/obj/app-res.o" -L"$ff" -lavformat -lavcodec -lswresample -lswscale -lavutil \
   -lopengl32 -lpsapi -lwinmm -liphlpapi -lbcrypt -lole32 -luuid -lshell32 -ldxguid -o "$bin/cores/ppsspp.exe"
+link "$work/obj/3ds_runner.o" "$work/obj/3ds_video.o" "$work/obj/3ds_shim.o" "${shared[@]}" "$work/obj/app-res.o" -lopengl32 -lpsapi -o "$bin/cores/azahar.exe"
 
 # --- Package --------------------------------------------------------------------------
 pkg="AI1-Emu-v$version-Windows-Preview-x64"
@@ -218,6 +225,19 @@ PY
   mkdir -p "$stage/azahar/user" # portable mode: 3DS settings and saves stay in this folder
   azahar_notes
 else echo "warning: Azahar is not in build/azahar; this package cannot open 3DS games"; fi
+# 3DS inside AI1 Emu: Azahar's official Windows libretro core, unmodified, beside the 3DS runner
+# (cores\azahar.exe). Without it 3DS games open in the Azahar app above.
+azcore="$az/azahar-libretro-windows-x86_64-$azv.zip"
+if [ -f "$azcore" ] && [ -f "$azsrc" ]; then
+  python3 -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); open(sys.argv[2] + "/azahar_libretro.dll", "wb").write(z.read("azahar_libretro.dll"))' "$azcore" "$stage/cores"
+  [ -f "$stage/licenses/Azahar-GPL-3.0.txt" ] || azahar_notes
+  cat >>"$stage/licenses/Azahar-SOURCE.txt" <<NOTE
+
+cores\azahar_libretro.dll is Azahar $azv's official Windows libretro core
+(azahar-libretro-windows-x86_64-$azv.zip from the same release), unmodified. AI1 Emu's 3DS
+runner (cores\azahar.exe) opens it; the same source archive is its corresponding source.
+NOTE
+else rm -f "$stage/cores/azahar.exe"; echo "warning: Azahar's libretro core is not in build/azahar; 3DS games open in the Azahar app"; fi
 
 # GameCube / Wii: Dolphin (GPL-2.0-or-later), PS2: PCSX2 (GPL-3.0-or-later) and Wii U: Cemu
 # (MPL-2.0) are separate apps, bundled unmodified from their official releases.
@@ -265,18 +285,24 @@ sed 's/$/\r/' >"$stage/README.txt" <<EOF
 AI1 Emu $version - Windows preview (64-bit)
 
 Plays Game Boy Advance, Game Boy, Game Boy Color, NES, SNES, Genesis / Mega Drive,
-Master System, Game Gear, Sega CD, PlayStation, DS, N64 and PSP (experimental) games
+Master System, Game Gear, Sega CD, PlayStation, DS, N64, 3DS and PSP (experimental) games
 with the AI1 Emu interface and in-game menu (save states, rewind, fast forward, cheats).
+In a game, Esc or a controller's Home button opens the menu.
+3DS games (decrypted .3ds, .cci, .cxi) play inside AI1 Emu with Azahar's libretro core
+(cores\\azahar_libretro.dll); the first time, saves from the Azahar app in the azahar
+folder are copied to data\\saves\\3ds\\Azahar (the azahar\\user folder is left as it was).
 Other consoles open in separate emulators included in their own folders; close one to
 come back to the library:
-  3DS          Azahar  (azahar folder; games must be decrypted: .3ds, .cci, .cxi)
+  3DS          Azahar  (azahar folder; only if cores\\azahar_libretro.dll is missing)
   GameCube/Wii Dolphin (dolphin folder; settings and saves go in data\\dolphin)
   PS2          PCSX2   (pcsx2 folder; needs a BIOS dumped from your own PS2, which its
                setup asks for the first time; BIOS, settings and memory cards go in data\\pcsx2)
   Wii U        Cemu    (cemu folder; .wua, .wud, .wux or extracted games; saves go in
                data\\cemu\\mlc01, settings and keys.txt in cemu\\portable: keep that folder
                when updating; encrypted .wud / .wux need keys from your own console)
-DSi is not in the Windows build. This is a preview: expect rough edges.
+Settings > Updates checks for, downloads and installs newer versions; your data folder
+(games, saves, settings) stays, and replaced files are kept in update-previous.
+This is a preview: expect rough edges.
 
 Run:    AI1Emu.exe   (F11 toggles fullscreen; AI1Emu.exe --fullscreen starts fullscreen)
 Games:  data\\roms\\<console>\\   (gba gb gbc nes snes genesis sms gg segacd ps1 nds 3ds n64

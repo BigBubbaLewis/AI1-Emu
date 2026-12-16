@@ -2,7 +2,7 @@
 // Dedicated hardware-rendered N64 runner; existing software core runner is unchanged.
 // Built a second time with AI1_PSP defined, it is the PSP runner (PPSSPP): same OpenGL
 // presentation, menu and save states, with PSP buttons, options and folders.
-// With AI1_3DS (Android) it is the 3DS runner: Azahar's official Android core, opened through
+// With AI1_3DS (Android, Windows) it is the 3DS runner: Azahar's official libretro core, opened through
 // core_shim.cpp, with the 3DS bottom screen played by touching it.
 #ifdef __SWITCH__
 #include <switch.h>
@@ -50,10 +50,22 @@ extern "C" void ai1_n64_release_jit(void);
 #include "tune_options.h"
 // AI1 AutoTune: this launch's mode and overrides, the options the core declared, and whether
 // saves are off (a test). selfPath/gameArg/coverArg: to start this runner again (Switch chainload).
+#ifndef AI1_MENU_KEY
+#define AI1_MENU_KEY
+#endif
 static autotune::Launch tune;static autotune::Declared declared;static bool noSaves=false;static std::string selfPath,gameArg,coverArg,relaunchMode;
 #ifndef __SWITCH__
 #ifdef __ANDROID__
 #include "android_glue.h"
+#endif
+#if defined(AI1_3DS)&&defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h> // the one-time copy of the Azahar app's saves
 #endif
 // On PC the recompiler allocates its own executable memory.
 extern "C" int ai1_n64_prepare_jit(void){return 1;}
@@ -267,13 +279,17 @@ int main(int argc,char** argv){
  // AI1 AutoTune: a test launch never writes saves; the emulator gets an empty scratch save
  // folder (N64 saves come from the .sav file below, PSP tests start from a save state).
  selfPath=argv[0];gameArg=game;coverArg=cover;tune=autotune::prepareLaunch(root,game,platform,argc>4?argv[4]:"play");
-#ifdef AI1_3DS
- tune.bench=false; // AutoTune is not offered for 3DS (see opt.autotuneNote)
-#endif
  noSaves=tune.bench;
- if(noSaves){saveDir=autotune::prepareScratchSaves(root,"");
+ if(noSaves){
+#if defined(AI1_3DS)
+  // Azahar keeps game saves, system memory and its shader cache in its own folder: tests run
+  // on a scratch copy of it (the real one is only read), so nothing a test does is kept.
+  saveDir=autotune::prepareScratchSaves(root,saveDir)+"/";
+#else
+  saveDir=autotune::prepareScratchSaves(root,"");
 #if defined(AI1_PSP)
   saveDir+="/";
+#endif
 #endif
  }
  fs::create_directories(saveDir);fs::create_directories(systemDir);fs::create_directories(fs::path(prefix).parent_path());
@@ -282,6 +298,9 @@ int main(int argc,char** argv){
  desktop::stickAsDpad()=false;
 #endif
  padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&padState);padInitializeDefault(&abortPad);hidInitializeTouchScreen();
+#if defined(AI1_3DS)&&!defined(__ANDROID__)
+ SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS,"1"); // PC: the mouse touches the 3DS bottom screen
+#endif
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO)!=0){returnToLibrary("Core could not initialize SDL.");return 1;}
  std::string glError;
 #ifdef AI1_PSP
@@ -299,6 +318,39 @@ int main(int argc,char** argv){
 #endif
   ,glError)){returnToLibrary(CORE_NAME " OpenGL initialization failed: "+glError);SDL_Quit();return 1;}
  logMessage(RETRO_LOG_INFO,"OpenGL: %s\n",graphics.version());
+#if defined(AI1_3DS)&&defined(_WIN32)
+ // Before 3DS played inside AI1 Emu on Windows it opened in the Azahar app, whose saves are in
+ // <app>\azahar\user. The first time (player 1, not a test), its emulated SD card, system memory
+ // and cheats are copied into AI1 Emu's 3DS folder; the app's folder is only read and stays as it was.
+ if(!noSaves&&saveDir==root+"saves/3ds/"){
+  std::error_code ec;fs::path target=fs::u8path(saveDir+"Azahar");
+  std::wstring exe(32768,L'\0');DWORD len=GetModuleFileNameW(nullptr,exe.data(),DWORD(exe.size()));exe.resize(len<exe.size()?len:0);
+  fs::path app=fs::path(exe).parent_path().parent_path()/"azahar"/"user";
+  if(!exe.empty()&&!fs::exists(target/"sdmc",ec)&&fs::is_directory(app/"sdmc",ec)){
+   graphics.status("Bringing your 3DS saves over from the Azahar app (first time only)\xE2\x80\xA6");
+   fs::path temp=fs::u8path(saveDir+"Azahar.copying");fs::remove_all(temp,ec);
+   bool ok=true;uint64_t files=0;
+   for(const char* part:{"sdmc","nand","sysdata","cheats"}){
+    fs::path from=app/part;if(!fs::is_directory(from,ec))continue;
+    for(fs::recursive_directory_iterator it(from,ec),end;ok&&!ec&&it!=end;it.increment(ec)){
+     std::error_code e;fs::path to=temp/part/fs::relative(it->path(),from,e);if(e){ok=false;break;}
+     if(it->is_directory(e)){fs::create_directories(to,e);continue;}
+     if(!it->is_regular_file(e))continue;
+     fs::create_directories(to.parent_path(),e);
+     ok=CopyFileW(it->path().wstring().c_str(),to.wstring().c_str(),FALSE)!=0;++files;
+    }
+    if(ec)ok=false;
+   }
+   if(ok&&!fs::exists(target,ec)){fs::rename(temp,target,ec);ok=!ec;}
+   else if(ok){ // an empty AI1 3DS folder already there (no SD card yet): fill it in
+    for(const char* part:{"sdmc","nand","sysdata","cheats"}){std::error_code e;if(fs::exists(temp/part,e)&&!fs::exists(target/part,e))fs::rename(temp/part,target/part,e);if(e)ok=false;}
+    fs::remove_all(temp,ec);
+   }
+   logMessage(ok?RETRO_LOG_INFO:RETRO_LOG_ERROR,"Azahar app saves %s (%llu files)\n",ok?"copied":"could not be copied",(unsigned long long)files);
+   if(!ok){fs::remove_all(temp,ec);returnToLibrary("Couldn't copy your 3DS saves from the Azahar app (is the drive full?). Nothing was changed.");graphics.close();SDL_Quit();return 1;}
+  }
+ }
+#endif
  if(R_FAILED(romfsInit()))logMessage(RETRO_LOG_WARN,"No RomFS: the menu uses the fallback font\n");jit=ai1_n64_prepare_jit()!=0;logMessage(RETRO_LOG_INFO,"CPU: %s\n",jit?"dynamic recompiler":"cached interpreter (loader denied JIT)");
  phase("INITIALIZING CORE");
  retro_set_environment(environment);retro_set_video_refresh(video);retro_set_audio_sample(sample);retro_set_audio_sample_batch(samples);retro_set_input_poll([]{});retro_set_input_state(input);retro_init();retro_set_controller_port_device(0,RETRO_DEVICE_JOYPAD);
@@ -325,10 +377,9 @@ int main(int argc,char** argv){
  opt.launch=tune;opt.coreId=std::string(coreInfo.library_name?coreInfo.library_name:"core")+" "+(coreInfo.library_version?coreInfo.library_version:"");opt.coreFps=fps;opt.declared=declared;opt.warmupSeconds=6;
  opt.optionValue=[](const std::string& key){retro_variable v{key.c_str(),nullptr};return environment(RETRO_ENVIRONMENT_GET_VARIABLE,&v)&&v.value?std::string(v.value):std::string();};
  {const char* gl=reinterpret_cast<const char*>(glGetString(GL_RENDERER));const char* glv=graphics.version();opt.glRenderer=gl?gl:"";opt.glVersion=glv?glv:"";}
-#if defined(AI1_3DS)
- opt.autotune=false;opt.autotuneNote="AutoTune isn't offered for 3DS yet: Azahar keeps its saves in its own folder, which can't be set aside during tests.";
-#else
  opt.autotune=true;
+#if defined(AI1_3DS)
+ opt.warmupSeconds=10; // 3DS shader compiles take longer
 #endif
 #ifdef __ANDROID__
 #if defined(AI1_PSP)||defined(AI1_3DS)
@@ -356,7 +407,9 @@ int main(int argc,char** argv){
    static SDL_FingerID pointerFinger=0;
    if(e.type==SDL_FINGERDOWN||e.type==SDL_FINGERMOTION){
     bool control=false;
+#ifdef __ANDROID__ // on-screen buttons are Android only
     if(touchpad::visible()){auto& fingers=touchpad::state().fingers;auto it=fingers.find(e.tfinger.fingerId);control=it!=fingers.end()&&(it->second.stick||it->second.bits);}
+#endif
     if(e.type==SDL_FINGERDOWN&&!pointerDown&&!control&&!(e.tfinger.x>.91f&&e.tfinger.y<.17f)){pointerFinger=e.tfinger.fingerId;pointerDown=true;}
     if(pointerDown&&e.tfinger.fingerId==pointerFinger){
      float px=(e.tfinger.x-graphics.viewX)/graphics.viewW,py=(e.tfinger.y-graphics.viewY)/graphics.viewH;
@@ -365,7 +418,7 @@ int main(int argc,char** argv){
    if(e.type==SDL_FINGERUP&&pointerDown&&e.tfinger.fingerId==pointerFinger)pointerDown=false;
 #endif
   }
-  static const std::pair<uint64_t,uint32_t> keys[]={{HidNpadButton_A,pad::A},{HidNpadButton_B,pad::B},{HidNpadButton_X,pad::X},{HidNpadButton_Y,pad::Y},{HidNpadButton_L,pad::L},{HidNpadButton_R,pad::R},{HidNpadButton_ZL,pad::ZL},{HidNpadButton_ZR,pad::ZR},{HidNpadButton_Plus,pad::Plus},{HidNpadButton_Minus,pad::Minus},{HidNpadButton_Up,pad::Up},{HidNpadButton_Down,pad::Down},{HidNpadButton_Left,pad::Left},{HidNpadButton_Right,pad::Right},{HidNpadButton_StickL,pad::LStick},{HidNpadButton_StickR,pad::RStick}};
+  static const std::pair<uint64_t,uint32_t> keys[]={{HidNpadButton_A,pad::A},{HidNpadButton_B,pad::B},{HidNpadButton_X,pad::X},{HidNpadButton_Y,pad::Y},{HidNpadButton_L,pad::L},{HidNpadButton_R,pad::R},{HidNpadButton_ZL,pad::ZL},{HidNpadButton_ZR,pad::ZR},{HidNpadButton_Plus,pad::Plus},{HidNpadButton_Minus,pad::Minus},{HidNpadButton_Up,pad::Up},{HidNpadButton_Down,pad::Down},{HidNpadButton_Left,pad::Left},{HidNpadButton_Right,pad::Right},{HidNpadButton_StickL,pad::LStick},{HidNpadButton_StickR,pad::RStick} AI1_MENU_KEY};
   uint32_t heldBits=0,downBits=0;for(auto& k:keys){if(held&k.first)heldBits|=k.second;if(down&k.first)downBits|=k.second;}
   boost.keep();if(!menu.update(heldBits,downBits,cornerTap))break;
   if(menu.menuOpen()){if(!wasOpen){wasOpen=true;if(audio)SDL_ClearQueuedAudio(audio);pausedFrame.clear();if(graphics.grab(pausedFrame,pausedW,pausedH)){if(pausedTexture)SDL_DestroyTexture(pausedTexture);pausedTexture=SDL_CreateTexture(graphics.overlayRenderer(),SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_STATIC,pausedW,pausedH);if(pausedTexture)SDL_UpdateTexture(pausedTexture,nullptr,pausedFrame.data(),pausedW*4);}}menu.drawMenu(drawPaused);

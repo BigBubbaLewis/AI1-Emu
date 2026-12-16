@@ -123,6 +123,19 @@ int main() {
  runSync(sync, dev, true, games, saves);
  assert(games == 1 && get(dev + "saves/psp/PSP/SAVEDATA/ULUS10000/DATA.BIN") == "psp save");
 
+ // 6a. A download that dropped part way carries on from the bytes already saved (.part).
+ {
+  std::string whole;
+  for (int i = 0; i < 700000; ++i) whole += char('a' + (i * 7 + i / 1000) % 26);
+  put(pc + "roms/nes/Resume.nes", whole);
+  // Marked bytes: they stay, which shows only the rest was fetched (a real .part holds the start).
+  put(dev + "roms/nes/Resume.nes.part", std::string(300000, 'Z'));
+  assert(share.start(pc, scanLibrary(pc), error));
+  runSync(sync, dev, true, games, saves);
+  assert(games == 1 && get(dev + "roms/nes/Resume.nes") == std::string(300000, 'Z') + whole.substr(300000));
+  assert(!fs::exists(dev + "roms/nes/Resume.nes.part"));
+ }
+
  // 6b. AutoTune profiles: the device's own go up as a backup, other devices' come down as
  //     copies, and neither side's own profiles are ever replaced by another device's.
  {
