@@ -66,6 +66,11 @@ enum class Icon {
 };
 
 enum Align { AlignLeft = 0, AlignCenter = 1, AlignRight = 2 };
+class Painter;
+// A slider: a track from x to x + w (centre line y), filled up to value of steps, a round knob
+// and `label` above it. left/right name the two ends. Returns the track's rectangle (for dragging).
+SDL_Rect drawSlider(Painter& p, int x, int y, int w, int value, int steps, bool focused, bool enabled,
+                    const std::string& label, const std::string& left, const std::string& right);
 
 class Painter {
 public:

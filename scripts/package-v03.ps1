@@ -7,10 +7,10 @@ $releaseVersion=[regex]::Match((Get-Content source/app_version.h -Raw),'AI1EMU_V
 if(-not $releaseVersion){throw 'Missing app version'}
 $stage=Join-Path $project ('build/package-v'+$releaseVersion+'-'+[Guid]::NewGuid().ToString('N'))
 $app=Join-Path $stage 'switch/ai1emu';$pc=Join-Path $stage 'PC-tools';$notices=Join-Path $stage 'Source-notices'
-$slugs=@('gba','gb','gbc','nes','snes','genesis','sms','gg','nds','dsi','n64')
+$slugs=@('gba','gb','gbc','nes','snes','genesis','sms','gg','segacd','ps1','nds','n64','3ds')
 foreach($dir in @($app,$pc,$notices,"$app/cores","$app/licenses","$app/roms","$app/artwork","$app/covers","$app/artwork-cache","$app/metadata","$app/screenshots","$app/saves","$app/system")){New-Item -ItemType Directory -Force $dir | Out-Null}
 foreach($slug in $slugs){foreach($parent in @('roms','system','saves','covers','metadata','artwork-cache','screenshots')){New-Item -ItemType Directory -Force "$app/$parent/$slug" | Out-Null}}
-$binaries=@{'AI1Emu.nro'='AI1Emu.nro';'build/switch/cores/mupen64plus-next.nro'='cores/mupen64plus-next.nro';'build/switch/cores/melonds.nro'='cores/melonds.nro';'build/switch/cores/fceumm.nro'='cores/fceumm.nro';'build/switch/cores/snes9x.nro'='cores/snes9x.nro';'build/switch/cores/genesis-plus-gx.nro'='cores/genesis-plus-gx.nro'}
+$binaries=@{'AI1Emu.nro'='AI1Emu.nro';'build/switch/cores/mupen64plus-next.nro'='cores/mupen64plus-next.nro';'build/switch/cores/melonds.nro'='cores/melonds.nro';'build/switch/cores/fceumm.nro'='cores/fceumm.nro';'build/switch/cores/snes9x.nro'='cores/snes9x.nro';'build/switch/cores/genesis-plus-gx.nro'='cores/genesis-plus-gx.nro';'build/switch/cores/pcsx-rearmed.nro'='cores/pcsx-rearmed.nro'}
 $hashes=@()
 foreach($source in $binaries.Keys){
  if(-not(Test-Path -LiteralPath $source)){throw "Missing binary: $source"}
@@ -65,7 +65,8 @@ Copy-Item docs/V0.3-SUPPORT.md "$app/README.md"
 Place your own legally obtained, uncompressed games here or in console subfolders.
 GBA .gba; GB .gb; GBC .gbc; NES .nes; SNES .sfc/.smc;
 Genesis .md/.gen/.smd (.bin requires SEGA header or genesis folder);
-Nintendo 64 .z64/.v64/.n64 (cartridges only); Master System .sms; Game Gear .gg; DS .nds; DSi .dsi or nds in dsi folder.
+Nintendo 64 .z64/.v64/.n64 (cartridges only); Master System .sms; Game Gear .gg; DS .nds;
+Sega CD and PlayStation .cue/.chd; 3DS decrypted .3ds/.cci/.cxi (needs Dekopon in cores/).
 No commercial games, proprietary firmware or commercial artwork are included.
 Do not place ZIP archives here. See ../README.md for firmware and limitations.
 '@ | Set-Content "$app/roms/README.txt"
@@ -80,8 +81,6 @@ Legacy flat GBA paths remain supported. This artwork/ folder is documentation.
 @'
 No proprietary firmware is included.
 DS optional own dumps: nds/bios7.bin, nds/bios9.bin, nds/firmware.bin.
-DSi requires own dsi/dsi_bios7.bin, dsi/dsi_bios9.bin,
-dsi/dsi_firmware.bin, dsi/dsi_nand.bin. DSi states are unsupported.
 GBA/GB/GBC optional own BIOS: gba/gba_bios.bin, gb/gb_bios.bin, gbc/gbc_bios.bin.
 See ../README.md for details. The embedded DS FreeBIOS is an independently
 written, redistributable replacement; its notice is in ../licenses/.
@@ -126,7 +125,7 @@ try{
  foreach($entry in $archive.Entries){if($entry.FullName -match '(^|/)(prod\.keys|title\.keys|devkitPro|build)(/|$)|\.gba$|\.nds$'){throw "Unexpected runtime ZIP entry: $($entry.FullName)"}}
  $archive.Entries | ForEach-Object {$_.FullName} | Set-Content build/v03-package-contents.txt
 }finally{$archive.Dispose()}
-Write-Output "PASS: package layout and all six NRO hashes verified: $zip"
+Write-Output "PASS: package layout and all seven NRO hashes verified: $zip"
 Write-Output "Staging directory: $stage"
 
 

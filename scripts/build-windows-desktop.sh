@@ -9,7 +9,7 @@
 # (licence notices for the static MinGW-w64 and GCC runtimes are copied from /usr/share/doc)
 # SDL2 2.28.5 and zlib 1.3.1 are built from build/v03-dependency-sources/.
 #
-# Output: build/windows-desktop/AI1-Emu-v<version>-Windows-Preview-x64.zip
+# Output: build/windows-desktop/AI1-Emu-v<version>-Windows-x64.zip
 # Usage: bash scripts/build-windows-desktop.sh   (FORCE_CORES=1 rebuilds the cores)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -179,7 +179,7 @@ link "$work/obj/psp_runner.o" "$work/obj/n64_video.o" "${shared[@]}" "$cores/pps
 link "$work/obj/3ds_runner.o" "$work/obj/3ds_video.o" "$work/obj/3ds_shim.o" "${shared[@]}" "$work/obj/app-res.o" -lopengl32 -lpsapi -o "$bin/cores/azahar.exe"
 
 # --- Package --------------------------------------------------------------------------
-pkg="AI1-Emu-v$version-Windows-Preview-x64"
+pkg="AI1-Emu-v$version-Windows-x64"
 stage="$work/stage/$pkg"; rm -rf "$work/stage"; mkdir -p "$stage/licenses" "$stage/cores" "$stage/data/roms"
 cp "$bin/AI1Emu.exe" "$stage/"
 cp "$bin"/cores/*.exe "$stage/cores/"
@@ -282,7 +282,7 @@ for d in gcc-mingw-w64-x86-64-posix-runtime gcc-mingw-w64-base; do
   [ -f "/usr/share/doc/$d/copyright" ] && { cp "/usr/share/doc/$d/copyright" "$stage/licenses/GCC-runtime-COPYRIGHT.txt"; break; }
 done
 sed 's/$/\r/' >"$stage/README.txt" <<EOF
-AI1 Emu $version - Windows preview (64-bit)
+AI1 Emu $version for Windows (64-bit)
 
 Plays Game Boy Advance, Game Boy, Game Boy Color, NES, SNES, Genesis / Mega Drive,
 Master System, Game Gear, Sega CD, PlayStation, DS, N64, 3DS and PSP (experimental) games

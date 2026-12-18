@@ -517,3 +517,24 @@ void Painter::icon(Icon id, int cx, int cy, int size, SDL_Color c) {
 }
 
 } // namespace ui
+
+namespace ui {
+SDL_Rect drawSlider(Painter& p, int x, int y, int w, int value, int steps, bool focused, bool enabled,
+                    const std::string& label, const std::string& left, const std::string& right) {
+ auto& t = p.theme;
+ steps = steps < 1 ? 1 : steps;
+ value = value < 0 ? 0 : value > steps ? steps : value;
+ SDL_Color fill = enabled ? t.acc : t.muted;
+ p.text(label, x, y - 26, 13, focused && enabled ? t.text : t.muted, Bold, w, AlignCenter);
+ if (!left.empty()) p.text(left, x - 70, y - 9, 13, t.muted, Bold, 60, AlignRight);
+ if (!right.empty()) p.text(right, x + w + 10, y - 9, 13, t.muted, Bold, 60);
+ p.round(x, y - 3, w, 6, 3, t.surf2);
+ int knob = x + w * value / steps;
+ if (knob > x) p.round(x, y - 3, knob - x, 6, 3, fill);
+ for (int i = 0; i <= steps; ++i) { int tx = x + w * i / steps; p.round(tx - 1, y + 7, 2, i * 2 == steps ? 7 : 4, 1, t.surf2); }
+ if (focused && enabled) p.circle(knob, y, 15, ui::alpha(fill, 70));
+ p.circle(knob, y, 11, enabled ? SDL_Color{255, 255, 255, 255} : t.surf2);
+ p.circle(knob, y, 6, fill);
+ return SDL_Rect{x, y - 3, w, 6};
+}
+} // namespace ui

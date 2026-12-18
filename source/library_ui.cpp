@@ -843,6 +843,12 @@ void LibraryUI::activateSetting() {
 
 // ------------------------------------------------------------------ touch
 void LibraryUI::onHit(int x, int y, int w, int h, std::function<void()> action) { hits.push_back({{x, y, w, h}, std::move(action)}); }
+void LibraryUI::dragSlider(float x) {
+ const SDL_Rect& r = activeSlider.track;
+ if (!activeSlider.set || r.w <= 0) return;
+ int v = int(std::lround((x - r.x) / r.w * activeSlider.steps));
+ activeSlider.set(std::clamp(v, 0, activeSlider.steps));
+}
 
 LibraryUI::Command LibraryUI::handlePointer(const SDL_Event& e) {
  pending = {};
@@ -867,6 +873,15 @@ LibraryUI::Command LibraryUI::handlePointer(const SDL_Event& e) {
 
  Uint64 now = SDL_GetTicks64();
  if (press) {
+  // A slider under the finger: it follows from the first touch.
+  for (auto it = sliders.rbegin(); it != sliders.rend(); ++it) {
+   const SDL_Rect& r = it->track;
+   if (x >= r.x - 16 && x <= r.x + r.w + 16 && y >= r.y - 22 && y <= r.y + r.h + 22) {
+    pointerDown = true; dragging = true; dragZone = 3; pressX = x; pressY = y; activeSlider = *it;
+    dragSlider(x);
+    return pending;
+   }
+  }
   pointerDown = true; dragging = false; pressX = x; pressY = y;
   dragZone = tab == TabLibrary && x < 890 && y > 160 && y < 650 ? 1 : tab == TabHome && (settings.homeStyle ? y > 420 && y < 652 : y > 470 && y < 650) ? 2 : 0;
   dragStart = dragZone == 1 ? gridScroll : shelfScroll;
@@ -876,6 +891,7 @@ LibraryUI::Command LibraryUI::handlePointer(const SDL_Event& e) {
   dragVelocity = 0; lastDragPos = dragZone == 1 ? y : x; lastDragTime = now;
   return pending;
  }
+ if (motion && pointerDown && dragZone == 3) { dragSlider(x); return pending; }
  if (motion && pointerDown && dragZone) {
   float dx = x - pressX, dy = y - pressY;
   if (!dragging && ((dragZone == 1 && std::fabs(dy) > 8) || (dragZone == 2 && std::fabs(dx) > 8))) {
@@ -895,6 +911,7 @@ LibraryUI::Command LibraryUI::handlePointer(const SDL_Event& e) {
  }
  if (!release || !pointerDown) return pending;
  pointerDown = false;
+ if (dragZone == 3) { dragSlider(x); dragging = false; dragZone = 0; persistSettings(); return pending; }
  if (dragging) {
   dragging = false;
   // Fling: keep moving with the finger's speed (ignored if the finger had stopped).
@@ -914,6 +931,7 @@ LibraryUI::Command LibraryUI::handlePointer(const SDL_Event& e) {
 void LibraryUI::draw(bool present) {
  ++tick;
  hits.clear();
+ sliders.clear();
  Uint64 nowTicks = SDL_GetPerformanceCounter();
  frameDt = frameTicks ? std::clamp(float(double(nowTicks - frameTicks) / double(SDL_GetPerformanceFrequency())), 0.f, .05f) : 1.f / 60;
  frameTicks = nowTicks;
@@ -1707,7 +1725,7 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
   rows.push_back({"Music in games", "Keep your music playing while you play, mixed with the game's sound. Also in the game menu (Speed)", 1, {}, settings.musicInGame});
   std::vector<std::string> mix;
   for (int i = 0; i <= 10; ++i) mix.push_back(musicMixLabel(i));
-  rows.push_back({"Game / music balance", "How much game and how much music you hear in games", 0, mix, settings.musicMix});
+  rows.push_back({"Game / music balance", "How much game and how much music you hear in games", 3, {musicMixLabel(settings.musicMix)}, settings.musicMix});
  } else if (section == SecDisplay) {
   sub = "Background, text size and motion.";
   rows.push_back({"Background", "My picture: themes/wallpaper.png \xC2\xB7 Slideshow: themes/wallpapers/", 0, {"Theme", "My picture", "Slideshow", "Game art"}, settings.background});
@@ -1736,7 +1754,7 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
   else p.shadow(x, ry, w, rh, rr, 1);
   p.round(x, ry, w, rh, rr, t.surf);
   p.text(d.label, x + 20, ry + (compact ? 8 : 12), 17, t.text, ui::Bold, w - 380);
-  p.text(d.sub, x + 20, ry + (compact ? 31 : 37), 14, t.muted, ui::Medium, d.kind == 0 ? w - 420 : d.kind == 2 ? w - 250 : w - 120);
+  p.text(d.sub, x + 20, ry + (compact ? 31 : 37), 14, t.muted, ui::Medium, d.kind == 0 || d.kind == 3 ? w - 480 : d.kind == 2 ? w - 250 : w - 120);
   int index = int(i);
   if (d.kind == 0) segment(x, ry + (rh - 40) / 2, x + w - 12, d.options, d.value, sel, [this, index](int option) {
    sectionFocus = true; settingRow = index;
@@ -1750,6 +1768,15 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
     adjustSetting(1);
    }
   });
+  else if (d.kind == 3) {
+   // A slider: drag it (mouse or finger), tap along it, or Left / Right when highlighted.
+   int tw = 300, tx = x + w - 90 - tw, ty = ry + rh - (compact ? 17 : 21);
+   SDL_Rect track = ui::drawSlider(p, tx, ty, tw, d.value, 10, sel, true, d.options.empty() ? std::string() : d.options[0], "Game", "Music");
+   sliders.push_back({track, 10, [this, index](int v) {
+    sectionFocus = true; settingRow = index;
+    if (section == SecSound && index == 5 && settings.musicMix != v) { settings.musicMix = v; applySound(); }
+   }});
+  }
   else if (d.kind == 2) {
    int bw = 190, bh = 40, bx = x + w - 12 - bw, by = ry + (rh - bh) / 2;
    p.round(bx, by, bw, bh, p.radius(10), t.acc);

@@ -132,7 +132,11 @@ private:
  uint32_t repeatBits = 0;
  Uint64 repeatAt = 0;
  bool pointerDown = false, dragging = false;
- int dragZone = 0; // 1 grid, 2 shelf
+ int dragZone = 0; // 1 grid, 2 shelf, 3 a slider being dragged
+ struct SliderHit { SDL_Rect track{}; int steps = 10; std::function<void(int)> set; };
+ std::vector<SliderHit> sliders; // drawn this frame
+ SliderHit activeSlider;
+ void dragSlider(float x);
  float pressX = 0, pressY = 0, dragStart = 0;
  float dragVelocity = 0, lastDragPos = 0;
  Uint64 lastDragTime = 0, frameTicks = 0;

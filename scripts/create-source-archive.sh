@@ -13,7 +13,7 @@ tar -czf "$output" --exclude='*.o' --exclude='*.obj' --exclude='*.a' \
  --exclude='vendor/mgba/cinema' source romfs scripts tests docs licenses tools \
  Makefile README.md COLLABORATING.md .gitignore \
  vendor/mgba vendor/melonds-libretro vendor/fceumm vendor/snes9x \
- vendor/genesis-plus-gx vendor/mupen64plus-next build/v03-dependency-sources \
+ vendor/genesis-plus-gx vendor/mupen64plus-next vendor/pcsx_rearmed build/v03-dependency-sources \
  cloudflare/src cloudflare/scripts cloudflare/test cloudflare/site \
  cloudflare/README.md cloudflare/wrangler.jsonc cloudflare/package.json \
  cloudflare/package-lock.json cloudflare/tsconfig.json cloudflare/worker-configuration.d.ts

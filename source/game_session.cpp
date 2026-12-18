@@ -1061,7 +1061,7 @@ void GameSession::drawRows(int x, int y, int w) {
   {
    std::vector<std::string> mix;
    for (int i = 0; i <= 10; ++i) mix.push_back(musicMixLabel(i));
-   rows.push_back({"Game / music balance", gameMusic ? "Left: more game \xC2\xB7 Right: more music" : "Turn Music on to use it", 0, mix, app.musicMix, gameMusic});
+   rows.push_back({"Game / music balance", gameMusic ? "Left: more game \xC2\xB7 Right: more music" : "Turn Music on to use it", 3, {musicMixLabel(app.musicMix)}, app.musicMix, gameMusic});
   }
  } else if (item == Display) {
   rows.push_back({"Settings apply to", perGame ? "Only this game" : "Every game without its own settings", 0, applyTo, perGame ? 0 : 1, true});
@@ -1087,8 +1087,9 @@ void GameSession::drawRows(int x, int y, int w) {
   else p.shadow(x, ry, w, rh, rad, 1);
   p.round(x, ry, w, rh, rad, t.surf);
   p.text(d.label, x + 20, ry + (compact ? 8 : 12), 17, d.enabled ? t.text : t.muted, ui::Bold, w - 360);
-  p.text(d.sub, x + 20, ry + (compact ? 31 : 37), 14, t.muted, ui::Medium, d.kind == 0 ? w - 40 - 330 : w - 120);
-  if (d.kind == 0) segment(x, ry + (rh - 40) / 2, w - 16, d.options, d.value, sel);
+  p.text(d.sub, x + 20, ry + (compact ? 31 : 37), 14, t.muted, ui::Medium, d.kind == 0 || d.kind == 3 ? w - 40 - 330 : w - 120);
+  if (d.kind == 3) ui::drawSlider(p, x + w - 80 - 240, ry + rh - (compact ? 17 : 21), 240, d.value, 10, sel, d.enabled, d.options.empty() ? std::string() : d.options[0], "Game", "Music");
+  else if (d.kind == 0) segment(x, ry + (rh - 40) / 2, w - 16, d.options, d.value, sel);
   else toggle(x + w - 76, ry + (rh - 32) / 2, d.value != 0);
   ry += rh + (compact ? 8 : 12);
  }

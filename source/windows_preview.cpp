@@ -313,9 +313,9 @@ int main(int argc, char** argv) {
 #if defined(__ANDROID__)
  const char* title = "AI1 Emu";
 #elif defined(__linux__)
- const char* title = "AI1 Emu v" AI1EMU_VERSION " - Linux preview";
+ const char* title = "AI1 Emu v" AI1EMU_VERSION " - Linux";
 #elif defined(AI1EMU_DESKTOP_GAMES)
- const char* title = "AI1 Emu v" AI1EMU_VERSION " - Windows preview";
+ const char* title = "AI1 Emu v" AI1EMU_VERSION " - Windows";
 #else
  const char* title = "AI1 Emu v" AI1EMU_VERSION " - UI preview";
 #endif

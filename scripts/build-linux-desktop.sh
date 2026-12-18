@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Linux preview: the AI1 Emu library plus emulator runners for GBA/GB/GBC
 # (mGBA), NES (FCEUmm), SNES (Snes9x) and Genesis/Master System/Game Gear (Genesis
-# Plus GX), packaged as build/linux-desktop/AI1-Emu-v<version>-Linux-Preview-x86_64.tar.gz.
+# Plus GX), packaged as build/linux-desktop/AI1-Emu-v<version>-Linux-x86_64.tar.gz.
 # Consoles: see the README (DSi was removed in 0.5.29).
 #
 # As on Switch, each emulator is a separate runner program (source/core_runner.cpp
@@ -131,7 +131,7 @@ ff="$ppsspp_src/ffmpeg/linux/x86_64/lib"
 link "$work/obj/psp_runner.o" "$work/obj/n64_video.o" "${shared[@]}" "$cores/ppsspp.a" -L"$ff" -lavformat -lavcodec -lswresample -lswscale -lavutil -lGL -ldl -lpthread -o "$bin/cores/ppsspp"
 
 # --- Package --------------------------------------------------------------------
-pkg="AI1-Emu-v$version-Linux-Preview-x86_64"
+pkg="AI1-Emu-v$version-Linux-x86_64"
 # Staged on the Linux filesystem: the Windows drive is case-insensitive.
 stage="$work/stage/$pkg"; rm -rf "$work/stage"; mkdir -p "$stage/licenses" "$stage/cores"
 cp "$bin/ai1emu-library" "$stage/"
@@ -240,7 +240,7 @@ cd "$home" && AI1EMU_PREVIEW_ROOT="$home/data" exec "$app/ai1emu-library" "$@"
 EOF
 chmod +x "$stage/ai1emu" "$stage/ai1emu-library" "$stage"/cores/*
 cat >"$stage/README.txt" <<EOF
-AI1 Emu $version - Linux preview (x86_64)
+AI1 Emu $version for Linux (x86_64)
 
 Plays Game Boy Advance, Game Boy, Game Boy Color, NES, SNES, Genesis / Mega Drive,
 Master System, Game Gear, Sega CD, PlayStation, DS, N64 and PSP (experimental) games
