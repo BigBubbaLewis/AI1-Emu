@@ -4,7 +4,7 @@
 
 <p align="center"><a href="#download">Download</a> · <a href="#install">Install</a> · <a href="#systems">Systems</a> · <a href="docs/IN-DEVELOPMENT.md">In development</a> · <a href="CONTRIBUTING.md">Contribute</a></p>
 
-<p align="center"><img alt="Switch stable 0.3.5" src="https://img.shields.io/badge/Switch_stable-0.3.5-2018ca"> <img alt="Switch preview 0.5.4" src="https://img.shields.io/badge/Switch_preview-0.5.4-e3fa3d"> <img alt="PC preview 0.5.28" src="https://img.shields.io/badge/Windows_%2F_Linux_preview-0.5.28-0b8f6a"> <img alt="Android in development" src="https://img.shields.io/badge/Android-in_development-777777"></p>
+<p align="center"><img alt="Switch stable 0.3.5" src="https://img.shields.io/badge/Switch_stable-0.3.5-2018ca"> <img alt="Switch preview 0.5.30" src="https://img.shields.io/badge/Switch_preview-0.5.30-e3fa3d"> <img alt="PC preview 0.5.30" src="https://img.shields.io/badge/Windows_%2F_Linux_preview-0.5.30-0b8f6a"> <img alt="Android in development" src="https://img.shields.io/badge/Android-in_development-777777"></p>
 
 AI1 Emu puts all your games in one place: a Home screen that picks up where you left off, a searchable library with box art and favourites, themes you can make your own, and an in-game menu with save slots, rewind, fast forward and cheats. Gameplay works offline. Bring your own legally obtained games.
 
@@ -31,13 +31,13 @@ These are real captures of development build 0.5.29 on Windows 11 (captured 2026
 | Platform | Version | Download | Status |
 | --- | --- | --- | --- |
 | Nintendo Switch | 0.3.5 stable | [Switch package](https://ai1emu-updates.freegamez.workers.dev/releases/0.3.5/AI1-Emu-v0.3.5-Switch-Package.zip) | The current stable release; the in-app updater offers this version |
-| Nintendo Switch | 0.5.4 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.4-preview) | Pre-release with the v0.5 interface and online cheats |
-| Windows 10/11 (64-bit) | 0.5.28 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.28) | Pre-release |
-| Linux (x86_64) | 0.5.28 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases/tag/v0.5.28) | Pre-release; needs glibc 2.38 or newer and libcurl |
-| Android | — | Not published yet | In development; so far tried on one device, an Anbernic RG505 |
-| Source | 0.5.4 | [Source archive](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.4-preview) (in the release) | Older source and packages (0.3.x, 0.4.0) are on the [download site](https://ai1emu-updates.freegamez.workers.dev/) |
+| Nintendo Switch | 0.5.30 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.30-preview) | Pre-release; not yet tried on a Switch (0.5.4 preview: [here](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.4-preview)) |
+| Windows 10/11 (64-bit) | 0.5.30 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.30-preview) | Pre-release; updates itself from here on |
+| Linux (x86_64) | 0.5.30 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.30-preview) | Pre-release; needs glibc 2.38 or newer and libcurl; built, not yet run |
+| Android | — | Not published yet | In development; needs signing with the release key before it is published |
+| Source | 0.5.30 | [Source archive](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.30-preview) (in the release) | Older source and packages (0.3.x, 0.4.0) are on the [download site](https://ai1emu-updates.freegamez.workers.dev/) |
 
-Previews are for trying new things and may have bugs; the stable release is the safe choice on Switch. Switch test builds after 0.5.4 go to a private test channel. Version 0.5.29, on this branch, is in development and not released on any platform yet: see [what's in it](docs/IN-DEVELOPMENT.md) and the [known issues](docs/KNOWN-ISSUES.md). From now on, new downloads for every platform will be published in [this repository's Releases](https://github.com/BigBubbaLewis/AI1-Emu/releases); PC previews up to 0.5.28 stay in the archived [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases).
+Previews are for trying new things and may have bugs; the stable release is the safe choice on Switch. The 0.5.30 preview's features are mostly host-tested, not yet tried on devices: see [what's in it](docs/IN-DEVELOPMENT.md) and the [known issues](docs/KNOWN-ISSUES.md). New downloads for every platform are published in [this repository's Releases](https://github.com/BigBubbaLewis/AI1-Emu/releases); PC previews up to 0.5.28 stay in the archived [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases).
 
 ## Install
 
@@ -70,7 +70,7 @@ The app creates console folders at startup. The package's `PC-tools` folder is f
 2. Run `AI1Emu.exe` (Windows) or `./ai1emu` (Linux).
 3. Put games in `data\roms\<console>\` beside the app on Windows, or `~/.local/share/ai1emu/data/roms/<console>/` on Linux, or choose **Settings → Library → Add a game folder** to use a folder you already have.
 
-**Updating (0.5.29 and later):** **Settings → Updates → Check for updates** finds a newer Windows or Linux version among this repository's releases, downloads it, checks it against the release's `SHA256SUMS.txt` and installs it over the app, then restarts. The `data` folder (games, saves, settings) and the Azahar and Cemu settings folders are never replaced; the files an update replaces are kept in `update-previous`. No PC version has been published here with it yet, so for now it reports that you have the newest version. 0.5.28 and earlier: download the new version and keep your `data` folder.
+**Updating (0.5.30 and later):** **Settings → Updates → Check for updates** finds a newer Windows or Linux version among this repository's releases, downloads it, checks it against the release's `SHA256SUMS.txt` and installs it over the app, then restarts. The `data` folder (games, saves, settings) and the Azahar and Cemu settings folders are never replaced; the files an update replaces are kept in `update-previous`. No PC version has been published here with it yet, so for now it reports that you have the newest version. 0.5.28 and earlier: download the new version and keep your `data` folder.
 
 More about the PC versions, how they were tested and how to build them: [PC previews](docs/PC-PREVIEWS.md) and [DS, 3DS and more on PC](docs/DESKTOP-3DS.md).
 
@@ -94,7 +94,7 @@ These systems have emulator integrations. Compatibility and speed depend on the 
 | GameCube / Wii (PC previews, 0.5.25+) | Dolphin 2609b (bundled, unmodified) | `.iso`, `.gcm`, `.gcz`, `.ciso`, `.rvz`, `.wia`, `.wbfs`, `.wad` in `roms/gc/`, `roms/wii/` | Opens in Dolphin's own window. One GameCube game booted on Windows; Wii not tried ([details](docs/DESKTOP-3DS.md#gamecube-and-wii-dolphin-ps2-pcsx2-wii-u-cemu)) |
 | Nintendo Wii U (PC previews, next preview) | Cemu 2.6 (bundled, unmodified) | `.wua`, `.wud`, `.wux`, extracted games (`code/*.rpx`) in `roms/wiiu/` | Opens in Cemu's own window. Encrypted `.wud` / `.wux` need `keys.txt` from your own console. No Wii U game has been tested ([details](docs/DESKTOP-3DS.md#gamecube-and-wii-dolphin-ps2-pcsx2-wii-u-cemu)) |
 | PlayStation 2 (PC previews, 0.5.25+) | PCSX2 v2.8.2 (bundled, unmodified) | `.iso`, `.chd`, `.cso` in `roms/ps2/` | Opens in PCSX2's own window; needs a BIOS from your own PS2. No PS2 game has been tested |
-| Nintendo 3DS | Switch: Dekopon v3.0.0-RC1 (unmodified release). Windows 0.5.29 and Android (in development): Azahar's official libretro core, unmodified. Linux and PC previews up to 0.5.28: the bundled Azahar 2127.1.1 app | decrypted `.3ds`, `.cci`, `.cxi`, `.zcci`, `.zcxi` | **Switch:** experimental, owner-reported gameplay; Dekopon's own menu, returns to Homebrew Menu on quit; games in `/switch/dekopon/roms/` are listed too. **Windows (in development):** plays inside AI1 Emu with the in-game menu, save states, shortcuts and AutoTune; the mouse is the touch screen; saves from the Azahar app are copied over once and the app's own folder is left as it was. The owner has played Ocarina of Time 3D this way; a garbled menu picture is fixed in the code but not yet retried. **Android (in development):** owner report: Majora's Mask 3D runs on an Anbernic RG505. **PC previews up to 0.5.28:** 3DS games open in the bundled Azahar app; the owner reports Majora's Mask 3D runs very well on Windows, with a few stutters while starting ([details](docs/DESKTOP-3DS.md)) |
+| Nintendo 3DS | Switch: Dekopon v3.0.0-RC1 (unmodified release). Windows 0.5.30 and Android (in development): Azahar's official libretro core, unmodified. Linux and PC previews up to 0.5.28: the bundled Azahar 2127.1.1 app | decrypted `.3ds`, `.cci`, `.cxi`, `.zcci`, `.zcxi` | **Switch:** experimental, owner-reported gameplay; Dekopon's own menu, returns to Homebrew Menu on quit; games in `/switch/dekopon/roms/` are listed too. **Windows (in development):** plays inside AI1 Emu with the in-game menu, save states, shortcuts and AutoTune; the mouse is the touch screen; saves from the Azahar app are copied over once and the app's own folder is left as it was. The owner has played Ocarina of Time 3D this way; a garbled menu picture is fixed in the code but not yet retried. **Android (in development):** owner report: Majora's Mask 3D runs on an Anbernic RG505. **PC previews up to 0.5.28:** 3DS games open in the bundled Azahar app; the owner reports Majora's Mask 3D runs very well on Windows, with a few stutters while starting ([details](docs/DESKTOP-3DS.md)) |
 
 PSP now runs in the PC builds through the GPU-rendering (OpenGL) runner that N64 uses; a Switch build of PPSSPP has not been made or tried yet. GameCube, Wii and PS2 are PC-only and are not planned for Switch. Every row is an integration in the source; how much each one has been tried is in its last column. See [system documentation](docs/V0.3-SUPPORT.md), [N64 notes](docs/V0.3.3-N64.md) and [v0.4.0 validation](docs/V0.4.0-INTEGRATION.md) for firmware and integration details. Earlier version notes are historical records.
 
@@ -123,12 +123,12 @@ These are the v0.5 controls on Switch (and with a controller on Android). Earlie
 
 **Windows and Linux.** Keys: arrows to move, Enter = A, Esc = B (back), Q / E = L / R, 1 / 2 = ZL / ZR, = and − = + and −, 3 / 4 = stick clicks, F11 = fullscreen, F3 in a game = speed overlay. Controllers use their own buttons. On-screen hints switch between key names and button names as you use them.
 
-| Open the game menu on PC | 0.5.29 (in development) | 0.5.28 and earlier |
+| Open the game menu on PC | 0.5.30 | 0.5.28 and earlier |
 | --- | --- | --- |
 | Keyboard | **Esc** (Tab also works). In the menu, Esc goes back | Tab, or = and − together |
 | Controller | The **Home** button (Xbox / PlayStation button), or Start and Back together | Start and Back together |
 
-In 0.5.29 Esc, Tab and the Home button open the menu without pressing any button in the game; Start and Back together still also reach the game, as before. On Windows the Xbox button can also open the Xbox Game Bar; switch that off in Windows Settings → Gaming → Game Bar if it gets in the way. The new keys are compiled and built for Windows, but not yet tried with a keyboard or controller in a game.
+In 0.5.30 Esc, Tab and the Home button open the menu without pressing any button in the game; Start and Back together still also reach the game, as before. On Windows the Xbox button can also open the Xbox Game Bar; switch that off in Windows Settings → Gaming → Game Bar if it gets in the way. The new keys are compiled and built for Windows, but not yet tried with a keyboard or controller in a game.
 
 DS provides side-by-side, stacked and focused layouts, bottom-screen touch and docked virtual touch. Choosing **Save and quit** writes an automatic save, and **Resume** on Home continues from it.
 
@@ -136,9 +136,9 @@ Normal saves, save-state slots (with pictures), cheats and per-game settings liv
 
 ## Home Wi-Fi sync (in development)
 
-AI1 Emu on your PC can share its games and keep saves the same on your Switch, Android devices and other PCs over your home Wi-Fi, without accounts or a server. Games go both ways: each device gets the PC's games and sends the PC its own (0.5.29, host-tested only). Devices pair with a 6-digit code, and a replaced save is always kept as a backup. Tried once between a Windows PC and an Anbernic RG505; not yet with a Switch. How to set it up and its limits: [Home Wi-Fi sync](docs/WIFI-SYNC.md).
+AI1 Emu on your PC can share its games and keep saves the same on your Switch, Android devices and other PCs over your home Wi-Fi, without accounts or a server. Games go both ways: each device gets the PC's games and sends the PC its own (0.5.30, host-tested only). Devices pair with a 6-digit code, and a replaced save is always kept as a backup. Tried once between a Windows PC and an Anbernic RG505; not yet with a Switch. How to set it up and its limits: [Home Wi-Fi sync](docs/WIFI-SYNC.md).
 
-## What's coming (in development, 0.5.29)
+## New in the 0.5.30 preview
 
 - **Built-in 3DS on Windows**, with the full in-game menu (see Systems).
 - **Esc / Home button opens the game menu on PC** (see Controls).
@@ -147,8 +147,9 @@ AI1 Emu on your PC can share its games and keep saves the same on your Switch, A
 - **Achievements**: 15 for every console, earned from what AI1 Emu sees (it never reads a game's memory).
 - **AI1 AutoTune**: measures a game on your device and recommends settings.
 - **Restore save**, **changing buttons**, **music while you play**, **wallpapers** and **accessibility** settings.
+- **Game / music balance slider** you can drag with a finger or the mouse.
 
-Most of these are compiled and host-tested only, not yet tried on a device. Each one's status is in [In development: 0.5.29](docs/IN-DEVELOPMENT.md).
+Most of these are compiled and host-tested only, not yet tried on a device. Each one's status is in [What's in 0.5.30](docs/IN-DEVELOPMENT.md).
 
 ## Build and contribute
 
