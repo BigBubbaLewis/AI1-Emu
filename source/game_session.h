@@ -96,7 +96,7 @@ public:
  bool openMenuOn(const std::string& page);
 
  float audioScale() const; // 0 mutes
- // Music in games (Settings > Sound): true while the player's music is being mixed in.
+ // Music in games (Music tab): true while the player's music is being mixed in.
  bool musicPlaying() const;
  // The game's sound as it should be queued: volume and the game / music balance applied, and
  // the music mixed in. Returns `in` when nothing changes, otherwise scratch's data.

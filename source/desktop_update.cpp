@@ -345,8 +345,25 @@ void download() {
  std::string want = checksumFor(sums, r.assetName);
  if (want.empty()) { set(Failed, "Version " + r.version + " is not in its checksum file, so it can't be checked. Nothing was downloaded."); return; }
  received = 0;
- HttpsOptions big; big.followRedirects = true; big.longTransfer = true; big.received = &received;
- if (!httpsGet(r.assetUrl, data, status, error, never, size_t(r.size) + 1, big) || status != 200 || (long long)data.size() != r.size) {
+ // GitHub hands each download to one of several servers, and on some home connections one of
+ // them crawls (tens of KB/s) while the others are fast. A connection that slows to a crawl is
+ // dropped and a new one carries on from the bytes already here; the last tries keep any speed,
+ // so a connection that is simply slow still finishes.
+ const int tries = 12, fussyTries = 8;
+ for (int attempt = 0; attempt < tries && (long long)data.size() < r.size; ++attempt) {
+  HttpsOptions big; big.followRedirects = true; big.longTransfer = true; big.received = &received;
+  big.resumeFrom = data.size();
+  big.minBytesPerSec = attempt < fussyTries ? 200u * 1024 : 0;
+  std::string part;
+  status = 0;
+  bool ok = httpsGet(r.assetUrl, part, status, error, never, size_t(r.size) + 1 - data.size(), big);
+  // Kept even when the connection slowed or dropped part-way: it is the file from that point.
+  if (status == 200) data.swap(part);                       // from the start (resuming ignored)
+  else if (status == 206 && big.resumeFrom) data += part;   // the rest
+  else if (ok) break;                                       // an HTTP error: retrying won't help
+  received = data.size();
+ }
+ if ((status != 200 && status != 206) || (long long)data.size() != r.size) {
   set(Failed, "The download stopped. Check the internet connection and try again. Nothing was installed.");
   return;
  }

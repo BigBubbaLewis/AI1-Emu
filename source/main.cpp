@@ -6,6 +6,7 @@
 #include <SDL.h>
 #include "lan_share.h"
 #include "library_ui.h"
+#include "ui_sound.h"
 #include "achievements.h"
 #include "game_session.h"
 #include "keyboard.h"
@@ -226,7 +227,10 @@ int main(int argc, char** argv) {
    std::ifstream s(root + "library-session.txt");
    std::string tag, path;
    int tab = 0;
-   if (s >> tag >> tab && tag == "v5") { s.ignore(); std::getline(s, path); ui.tab = std::clamp(tab, 0, LibraryUI::tabCount - 1); ui.select(path); }
+   if (s >> tag >> tab && (tag == "v5" || tag == "v6")) {
+    if (tag == "v5" && tab == 2) tab = LibraryUI::TabSettings; // before the Music tab, Settings was 2
+    s.ignore(); std::getline(s, path); ui.tab = std::clamp(tab, 0, LibraryUI::tabCount - 1); ui.select(path);
+   }
    s.close();
    std::remove((root + "library-session.txt").c_str());
   }
@@ -311,7 +315,7 @@ int main(int argc, char** argv) {
       }
      }
      std::ofstream s(root + "library-session.txt");
-     s << "v5 " << ui.tab << "\n" << path;
+     s << "v6 " << ui.tab << "\n" << path;
      return true; // leave the loop; the loader starts the core
     }
     ui.toast("Could not start this console's emulator.");
@@ -501,6 +505,7 @@ int main(int argc, char** argv) {
   if (frame) SDL_DestroyTexture(frame);
  }
  if (power) psmExit();
+ uisound::shutdown(); // stops the music thread before exit
  SDL_DestroyRenderer(renderer);
  SDL_DestroyWindow(window);
  SDL_Quit();

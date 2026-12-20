@@ -92,7 +92,7 @@ GameSession::GameSession(SDL_Renderer* renderer, std::string rootDir, std::strin
  cheats = loadCheats(cheatFile);
  if (!cheats.empty()) applyCheats();
  if (!opt.launch.bench) awards::note(root, "play"); // achievements: days played (achievements.h)
- if (app.music && app.musicInGame && !opt.launch.bench) setGameMusic(true); // Settings > Sound > Music in games
+ if (app.music && app.musicInGame && !opt.launch.bench) setGameMusic(true); // Music tab > Music in games
  started = (long long)std::time(nullptr);
  lastTick = SDL_GetTicks64();
  if (!app.tipShown && !opt.launch.bench) {
@@ -420,7 +420,7 @@ void GameSession::adjust(int d) {
   case 4: settings.muteFastForward = !settings.muteFastForward; break;
   case 5: settings.volume = cycle(settings.volume, 4); break;
   case 6: settings.boost = !settings.boost; if (opt.setBoost) opt.setBoost(settings.boost); break;
-  case 8: if (gameMusic) uisound::skipSong(d < 0 ? -1 : 1); return; // the song playing
+  case 8: if (gameMusic) { uisound::setMusicPaused(false); uisound::skipSong(d < 0 ? -1 : 1); } return; // the song playing
   case 7: case 9: { // music in games and the game / music balance: app settings, for every game
    if (row == 7) {
     app.musicInGame = !gameMusic;

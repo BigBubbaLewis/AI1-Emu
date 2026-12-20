@@ -178,7 +178,7 @@ std::string LibraryUI::backgroundGame() const {
 }
 
 int LibraryUI::rowValue(int index) const {
- if (section == SecSound) { const int v[] = {settings.uiSounds, settings.uiSoundVolume, settings.music, settings.musicVolume, settings.musicInGame, settings.musicMix}; return index >= 0 && index < 6 ? v[index] : 0; }
+ if (section == SecSound) { const int v[] = {settings.uiSounds, settings.uiSoundVolume}; return index >= 0 && index < 2 ? v[index] : 0; }
  if (section == SecDisplay) { const int v[] = {settings.background, settings.backgroundDim, settings.backgroundBlur, settings.textSize, settings.highContrast, settings.reduceMotion}; return index >= 0 && index < 6 ? v[index] : 0; }
  return 0;
 }
@@ -618,6 +618,7 @@ LibraryUI::Command LibraryUI::update(uint32_t down, uint32_t held) {
 
  if (tab == TabHome) { if (settings.homeStyle) moveHomeBig(down); else moveHome(down); }
  else if (tab == TabLibrary) moveGrid(down);
+ else if (tab == TabMusic) moveMusic(down);
  else moveSettings(down);
  return pending;
 }
@@ -707,7 +708,7 @@ int LibraryUI::settingRows() const {
 #endif
  case SecGameplay: return 9;
  case SecThemes: return 5;
- case SecSound: return 6;
+ case SecSound: return 2; // music is on the Music tab
  case SecDisplay: return 6;
  case SecUpdates: return 1;
  default: return 0;
@@ -801,13 +802,8 @@ void LibraryUI::adjustSetting(int d) {
   switch (settingRow) {
   case 0: settings.uiSounds = !settings.uiSounds; break;
   case 1: settings.uiSoundVolume = cycle(settings.uiSoundVolume, 3); break;
-  case 2: settings.music = !settings.music; break;
-  case 3: settings.musicVolume = cycle(settings.musicVolume, 3); break;
-  case 4: settings.musicInGame = !settings.musicInGame; if (settings.musicInGame) settings.music = true; break;
-  case 5: settings.musicMix = std::max(0, std::min(10, settings.musicMix + (d ? d : 1))); break;
   }
   applySound();
-  if (settings.music && !uisound::musicProblem().empty()) { toast("Put .mp3 or .wav files in the themes/music folder first"); settings.music = false; applySound(); }
   if (settings.uiSounds) uisound::play(uisound::Toggle);
  } else if (section == SecDisplay) {
   switch (settingRow) {
@@ -862,12 +858,43 @@ LibraryUI::Command LibraryUI::handlePointer(const SDL_Event& e) {
  } else if (e.type == SDL_MOUSEMOTION) {
   if (e.motion.which == SDL_TOUCH_MOUSEID) return pending;
   x = float(e.motion.x); y = float(e.motion.y); motion = true;
+  mouseX = x;
  } else if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) {
-  if (e.button.which == SDL_TOUCH_MOUSEID || e.button.button != SDL_BUTTON_LEFT) return pending;
+  if (e.button.which == SDL_TOUCH_MOUSEID) return pending;
+  // Right click and the mouse's Back side button go back, like B.
+  if (e.button.button == SDL_BUTTON_RIGHT || e.button.button == SDL_BUTTON_X1) {
+   if (e.type == SDL_MOUSEBUTTONDOWN && !pointerDown) pending = update(pad::B, 0);
+   return pending;
+  }
+  if (e.button.button != SDL_BUTTON_LEFT) return pending;
   x = float(e.button.x); y = float(e.button.y);
+  mouseX = x;
   press = e.type == SDL_MOUSEBUTTONDOWN; release = e.type == SDL_MOUSEBUTTONUP;
  } else if (e.type == SDL_MOUSEWHEEL) {
-  if (tab == TabLibrary) { gridScroll = std::max(0.f, gridScroll - e.wheel.y * 60.f); gridFollow = false; gridVelocity = 0; }
+  if (pointerDown || e.wheel.y == 0 || noticeOpen || !askTitle.empty()) return pending;
+  if (tab == TabLibrary) { gridScroll = std::max(0.f, gridScroll - e.wheel.y * 60.f); gridFollow = false; gridVelocity = 0; return pending; }
+  // Elsewhere the wheel moves the selection: along the shelf on Home; in Settings, through
+  // the page list or the open page's rows, whichever the pointer is over.
+  const bool back = e.wheel.y > 0;
+  if (tab == TabHome) { pending = update(back ? pad::Left : pad::Right, 0); return pending; }
+  if (tab == TabMusic) { // through the song list
+   if (songs.empty()) return pending;
+   musicList = true;
+   songIndex = back ? (songIndex ? songIndex - 1 : 0) : std::min(songIndex + 1, songs.size() - 1);
+   return pending;
+  }
+  if (section == SecControls && sectionFocus) return pending; // it is listening for a button
+  // Stops at the ends instead of wrapping round, as a scrolled list would.
+  if (mouseX >= 320) {
+   int rows = settingRows();
+   if (rows <= 0) return pending;
+   if (!sectionFocus) { sectionFocus = true; settingRow = std::clamp(settingRow, 0, rows - 1); }
+   if (back ? settingRow == 0 : settingRow == rows - 1) return pending;
+  } else {
+   sectionFocus = false;
+   if (back ? section == 0 : section == SectionCount - 1) return pending;
+  }
+  pending = update(back ? pad::Up : pad::Down, 0);
   return pending;
  } else return pending;
 
@@ -945,13 +972,17 @@ void LibraryUI::draw(bool present) {
  drawTop();
  if (tab == TabHome) { if (settings.homeStyle) drawHomeBig(); else drawHome(); }
  else if (tab == TabLibrary) drawLibrary();
+ else if (tab == TabMusic) drawMusic();
  else drawSettings();
+ if (tab != TabMusic) songsScanned = 0; // the song list is read again when the tab opens
  drawToast();
  drawAsk();
  if (present) SDL_RenderPresent(r);
 }
 
 void LibraryUI::drawAsk() {
+ // A card takes every click while it is open: only its own buttons work, as with A and B.
+ if (noticeOpen || !askTitle.empty()) { hits.clear(); sliders.clear(); }
  if (noticeOpen) {
   drawCard("Before you play", "AI1 Emu does not come with any games, BIOS files or console keys, and does not help you download them. "
            "Play games you own, copied from your own cartridges and discs. Downloading games you do not own is against the law in most countries.",
@@ -978,6 +1009,8 @@ void LibraryUI::drawCard(const std::string& title, const std::string& text, cons
   bx -= bw;
   p.round(bx, y + h - 70, bw, 44, 22, main ? t.acc : t.btn);
   p.text(text, bx, y + h - 58, 16, main ? t.accText : t.btnText, ui::Heavy, bw, ui::AlignCenter);
+  const uint32_t bit = main ? uint32_t(pad::A) : uint32_t(pad::B);
+  onHit(bx, y + h - 70, bw, 44, [this, bit] { pending = update(bit, 0); });
   bx -= 14;
  };
  button("A", yes, true);
@@ -1048,8 +1081,8 @@ void LibraryUI::drawTop() {
  auto& p = paint;
  auto& t = p.theme;
  p.text("AI1 Emu", 48, 33, 23, t.text, ui::Heavy);
- static const char* names[tabCount] = {"Home", "Library", "Settings"};
- static const Icon icons[tabCount] = {Icon::Home, Icon::Grid, Icon::Settings};
+ static const char* names[tabCount] = {"Home", "Library", "Music", "Settings"};
+ static const Icon icons[tabCount] = {Icon::Home, Icon::Grid, Icon::Music, Icon::Settings};
  int widths[tabCount], total = 0;
  for (int i = 0; i < tabCount; ++i) { widths[i] = 22 + 9 + p.measure(names[i], 18, ui::Bold); total += widths[i]; }
  total += 40 * (tabCount - 1);
@@ -1676,6 +1709,171 @@ void LibraryUI::drawSettings() {
  drawFooter(hints, bits);
 }
 
+// ------------------------------------------------------------------ Music tab
+// Left: what is playing, Previous / Play-Pause / Next and the music settings (moved here from
+// Settings > Sound). Right: the songs in themes/music; choosing one plays it. Anywhere on the
+// tab X plays or pauses, ZL / ZR go back or skip, Y moves between the songs and the controls.
+void LibraryUI::moveMusic(uint32_t down) {
+ if (down & pad::B) { tab = TabHome; return; }
+ if (down & pad::X) { musicControl(1); return; }
+ if (down & pad::ZL) { musicControl(0); return; }
+ if (down & pad::ZR) { musicControl(2); return; }
+ if (down & pad::Y) { musicList = !musicList && !songs.empty(); return; }
+ if (musicList) {
+  if (songs.empty()) { musicList = false; return; }
+  songIndex = std::min(songIndex, songs.size() - 1);
+  if (down & pad::Up) songIndex = songIndex ? songIndex - 1 : 0;
+  if (down & pad::Down) songIndex = std::min(songIndex + 1, songs.size() - 1);
+  if (down & pad::Left) musicList = false;
+  if (down & pad::A) playSongAt(songIndex);
+  return;
+ }
+ if (down & pad::Up) musicRow = std::max(0, musicRow - 1);
+ if (down & pad::Down) musicRow = std::min(4, musicRow + 1);
+ if (musicRow == 0) {
+  if (down & pad::Left) musicButton = std::max(0, musicButton - 1);
+  if (down & pad::Right) { if (musicButton == 2 && !songs.empty()) musicList = true; else musicButton = std::min(2, musicButton + 1); }
+  if (down & pad::A) musicControl(musicButton);
+  return;
+ }
+ if (down & pad::Left) adjustMusic(musicRow, -1);
+ else if (down & pad::Right) { if (musicRow == 4 && settings.musicMix >= 10 && !songs.empty()) musicList = true; else adjustMusic(musicRow, 1); }
+ else if (down & pad::A) adjustMusic(musicRow, 1);
+}
+
+void LibraryUI::adjustMusic(int row, int d) {
+ switch (row) {
+ case 1: settings.music = !settings.music; break;
+ case 2: settings.musicVolume = (settings.musicVolume + (d < 0 ? 2 : 1)) % 3; break;
+ case 3: settings.musicInGame = !settings.musicInGame; if (settings.musicInGame) settings.music = true; break;
+ case 4: settings.musicMix = std::clamp(settings.musicMix + (d < 0 ? -1 : 1), 0, 10); break;
+ default: return;
+ }
+ applySound();
+ if (settings.music && !uisound::musicProblem().empty()) { toast("Put .mp3 or .wav files in the themes/music folder first"); settings.music = false; settings.musicInGame = false; applySound(); }
+ if (settings.uiSounds) uisound::play(uisound::Toggle);
+ persistSettings();
+}
+
+void LibraryUI::musicControl(int button) {
+ if (!settings.music) { // switching the music on starts it playing
+  adjustMusic(1, 1);
+  if (!settings.music || button == 1) return;
+ }
+ if (button == 1) { uisound::setMusicPaused(!uisound::musicPaused()); return; }
+ uisound::setMusicPaused(false);
+ uisound::skipSong(button == 0 ? -1 : 1);
+}
+
+void LibraryUI::playSongAt(size_t index) {
+ if (index >= songs.size()) return;
+ songIndex = index;
+ if (!settings.music) { adjustMusic(1, 1); if (!settings.music) return; }
+ uisound::playSong(root + "themes/music.wav", index);
+}
+
+void LibraryUI::drawMusic() {
+ auto& p = paint;
+ auto& t = p.theme;
+ const std::string musicFile = root + "themes/music.wav";
+ Uint64 now = SDL_GetTicks64();
+ if (!songsScanned || now - songsScanned > 3000) { songs = uisound::songNames(musicFile); songsScanned = now; }
+ if (songs.empty()) musicList = false;
+ const std::string playing = settings.music ? uisound::nowPlaying() : std::string();
+ const bool paused = uisound::musicPaused();
+ const bool controlsFocus = !musicList;
+
+ // Now playing, with the three buttons.
+ int x = 48, y = 100, w = 560, h = 196;
+ p.shadow(x, y, w, h, p.radius(16), 1);
+ p.round(x, y, w, h, p.radius(16), t.surf);
+ p.round(x + 24, y + 24, 76, 76, p.radius(14), t.acc);
+ p.icon(Icon::Music, x + 62, y + 62, 40, t.accText);
+ std::string state = !settings.music ? "Music is off" : playing.empty() ? "Starting..." : paused ? "Paused" : "Now playing";
+ p.text(state, x + 120, y + 28, 15, t.muted, ui::Bold, w - 144);
+ p.text(playing.empty() ? std::string(songs.empty() ? "No songs yet" : "Press play") : playing, x + 120, y + 50, 24, t.text, ui::Heavy, w - 144);
+ if (!playing.empty() && !songs.empty()) {
+  auto at = std::find(songs.begin(), songs.end(), playing);
+  if (at != songs.end()) p.text("Song " + std::to_string(at - songs.begin() + 1) + " of " + std::to_string(songs.size()) + " \xC2\xB7 shuffled", x + 120, y + 84, 14, t.muted, ui::Medium, w - 144);
+ }
+ static const Icon buttonIcons[3] = {Icon::Previous, Icon::Play, Icon::Next};
+ const int by = y + 150, centres[3] = {x + w / 2 - 96, x + w / 2, x + w / 2 + 96};
+ for (int i = 0; i < 3; ++i) {
+  const bool main = i == 1, sel = controlsFocus && musicRow == 0 && musicButton == i;
+  const int rad = main ? 30 : 24;
+  if (sel) p.cursor(centres[i] - rad, by - rad, rad * 2, rad * 2, rad, t.surf);
+  p.round(centres[i] - rad, by - rad, rad * 2, rad * 2, rad, main ? t.acc : t.btn);
+  Icon icon = i == 1 && settings.music && !paused ? Icon::Pause : buttonIcons[i];
+  p.icon(icon, centres[i], by, main ? 30 : 24, main ? t.accText : t.btnText);
+  onHit(centres[i] - rad - 6, by - rad - 6, rad * 2 + 12, rad * 2 + 12, [this, i] { musicList = false; musicRow = 0; musicButton = i; musicControl(i); });
+ }
+
+ // The music settings.
+ std::string why = uisound::musicProblem();
+ int ry = y + h + 14;
+ const int rh = 64, gap = 10;
+ auto row = [&](int index, const std::string& label, const std::string& sub) {
+  bool sel = controlsFocus && musicRow == index;
+  int rr = p.radius(12);
+  if (sel) p.cursor(x, ry, w, rh, rr, t.bg); else p.shadow(x, ry, w, rh, rr, 1);
+  p.round(x, ry, w, rh, rr, t.surf);
+  p.text(label, x + 20, ry + 10, 17, t.text, ui::Bold, 230);
+  p.text(sub, x + 20, ry + 35, 13, t.muted, ui::Medium, index == 4 ? 150 : 250);
+  return sel;
+ };
+ row(1, "Music", why.empty() || !settings.music ? std::string("Your songs, quietly, in the menus") : why);
+ toggle(x + w - 76, ry + (rh - 32) / 2, settings.music);
+ onHit(x, ry, w, rh, [this] { musicList = false; musicRow = 1; adjustMusic(1, 1); });
+ ry += rh + gap;
+ bool sel = row(2, "Music volume", "How loud your songs are");
+ segment(x, ry + (rh - 40) / 2, x + w - 12, {"Low", "Medium", "High"}, settings.musicVolume, sel, [this](int option) {
+  musicList = false; musicRow = 2;
+  if (option != settings.musicVolume) { settings.musicVolume = option; applySound(); persistSettings(); }
+ });
+ ry += rh + gap;
+ row(3, "Music in games", "Keeps playing under the game's sound");
+ toggle(x + w - 76, ry + (rh - 32) / 2, settings.musicInGame);
+ onHit(x, ry, w, rh, [this] { musicList = false; musicRow = 3; adjustMusic(3, 1); });
+ ry += rh + gap;
+ sel = row(4, "Balance", "In games");
+ int tw = 220, tx = x + w - 90 - tw;
+ SDL_Rect track = ui::drawSlider(p, tx, ry + rh - 21, tw, settings.musicMix, 10, sel, true, musicMixLabel(settings.musicMix), "Game", "Music");
+ sliders.push_back({track, 10, [this](int v) { musicList = false; musicRow = 4; if (settings.musicMix != v) { settings.musicMix = v; applySound(); } }});
+
+ // The songs.
+ int lx = 640, lw = 592, ly = 100, lh = 540;
+ p.shadow(lx, ly, lw, lh, p.radius(16), 1);
+ p.round(lx, ly, lw, lh, p.radius(16), t.surf);
+ p.text("Your songs", lx + 24, ly + 20, 22, t.text, ui::Heavy, lw - 200);
+ p.text(std::to_string(songs.size()) + (songs.size() == 1 ? " song" : " songs"), lx + lw - 184, ly + 26, 15, t.muted, ui::Bold, 160, ui::AlignRight);
+ if (songs.empty()) {
+  p.icon(Icon::Folder, lx + lw / 2, ly + 200, 44, t.muted);
+  p.paragraph("Put .mp3 or .wav files in the themes/music folder of your AI1 Emu data folder. They show up here a few seconds later.",
+              lx + 60, ly + 240, 16, t.muted, lw - 120, 24, 4, ui::Medium);
+ } else {
+  const int rowH = 46, top = ly + 64, visible = (lh - 76) / rowH;
+  songIndex = std::min(songIndex, songs.size() - 1);
+  int first = std::clamp(int(songIndex) - visible / 2, 0, std::max(0, int(songs.size()) - visible));
+  if (first > 0) p.icon(Icon::Up, lx + lw / 2, top - 8, 18, t.muted);
+  if (first + visible < int(songs.size())) p.icon(Icon::Down, lx + lw / 2, ly + lh - 10, 18, t.muted);
+  for (int i = first; i < int(songs.size()) && i < first + visible; ++i) {
+   int sy = top + (i - first) * rowH;
+   bool on = musicList && size_t(i) == songIndex, current = songs[size_t(i)] == playing;
+   if (on) p.cursor(lx + 12, sy, lw - 24, rowH - 6, p.radius(10), t.surf);
+   if (on || current) p.round(lx + 12, sy, lw - 24, rowH - 6, p.radius(10), on ? t.surf2 : ui::alpha(t.acc, 40));
+   if (current) p.icon(paused ? Icon::Pause : Icon::Volume, lx + 40, sy + 20, 20, t.acc);
+   else p.text(std::to_string(i + 1), lx + 22, sy + 10, 15, t.muted, ui::Bold, 36, ui::AlignCenter);
+   p.text(songs[size_t(i)], lx + 66, sy + 9, 17, current ? t.acc : t.text, ui::Bold, lw - 100);
+   size_t index = size_t(i);
+   onHit(lx + 12, sy, lw - 24, rowH - 6, [this, index] { musicList = true; playSongAt(index); });
+  }
+ }
+
+ const std::string playLabel = !settings.music ? "Play" : paused ? "Resume" : "Pause";
+ if (musicList) drawFooter({{"A", "Play"}, {"X", playLabel}, {"ZL", "Back"}, {"ZR", "Skip"}, {"Y", "Controls"}}, {pad::A, pad::X, pad::ZL, pad::ZR, pad::Y});
+ else drawFooter({{"A", musicRow == 0 ? "Press" : "Change"}, {"X", playLabel}, {"ZL", "Back"}, {"ZR", "Skip"}, {"Y", "Songs"}}, {pad::A, pad::X, pad::ZL, pad::ZR, pad::Y});
+}
+
 void LibraryUI::drawSection(int x, int y, int w, int h) {
  auto& p = paint;
  auto& t = p.theme;
@@ -1716,16 +1914,9 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
   rows.push_back({"Performance boost", "Faster CPU (3DS uses sys-clk). More battery, runs warmer.", 1, {}, g.boost});
   rows.push_back({"DS 3D rendering", "Two cores is faster in 3D games", 0, {"Two cores", "One core"}, g.dsThreaded ? 0 : 1});
  } else if (section == SecSound) {
-  sub = "Sounds in the library and menus. Game sound is in Gameplay.";
-  std::string why = uisound::musicProblem();
+  sub = "Sounds in the menus. Your music is on the Music tab; game sound is in Gameplay.";
   rows.push_back({"Menu sounds", "Soft clicks when you move and choose", 1, {}, settings.uiSounds});
   rows.push_back({"Menu sound volume", "How loud the clicks are", 0, {"Low", "Medium", "High"}, settings.uiSoundVolume});
-  rows.push_back({"Background music", why.empty() ? std::string("Your own music, quietly, in the library: put .mp3 or .wav files in the themes/music folder") : why, 1, {}, settings.music});
-  rows.push_back({"Music volume", "How loud your music is", 0, {"Low", "Medium", "High"}, settings.musicVolume});
-  rows.push_back({"Music in games", "Keep your music playing while you play, mixed with the game's sound. Also in the game menu (Speed)", 1, {}, settings.musicInGame});
-  std::vector<std::string> mix;
-  for (int i = 0; i <= 10; ++i) mix.push_back(musicMixLabel(i));
-  rows.push_back({"Game / music balance", "How much game and how much music you hear in games", 3, {musicMixLabel(settings.musicMix)}, settings.musicMix});
  } else if (section == SecDisplay) {
   sub = "Background, text size and motion.";
   rows.push_back({"Background", "My picture: themes/wallpaper.png \xC2\xB7 Slideshow: themes/wallpapers/", 0, {"Theme", "My picture", "Slideshow", "Game art"}, settings.background});
@@ -1774,7 +1965,6 @@ void LibraryUI::drawSection(int x, int y, int w, int h) {
    SDL_Rect track = ui::drawSlider(p, tx, ty, tw, d.value, 10, sel, true, d.options.empty() ? std::string() : d.options[0], "Game", "Music");
    sliders.push_back({track, 10, [this, index](int v) {
     sectionFocus = true; settingRow = index;
-    if (section == SecSound && index == 5 && settings.musicMix != v) { settings.musicMix = v; applySound(); }
    }});
   }
   else if (d.kind == 2) {

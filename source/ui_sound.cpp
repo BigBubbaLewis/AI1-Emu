@@ -53,6 +53,8 @@ bool inGame = false;
 float inGameGain = .55f;
 double mixPhase = 0; // position between the ring's first two frames
 int skipRequest = 0; // +1 next song, -1 previous song (the worker acts on it)
+std::string playRequest; // a song chosen on the Music tab (the worker acts on it)
+bool userPaused = false; // paused on the Music tab
 std::string nowPlayingName;
 
 float gainFor(int volume, bool forMusic) {
@@ -86,7 +88,7 @@ void callback(void*, Uint8* stream, int bytes) {
   std::lock_guard<std::mutex> l(lock);
   for (int i = 0; i < frames; ++i) {
    float left = 0, right = 0;
-   if (!paused && musicOn && ringCount >= 2) {
+   if (!paused && !userPaused && musicOn && ringCount >= 2) {
     left = ring[ringRead] * musicGain; right = ring[ringRead + 1] * musicGain;
     ringRead = (ringRead + 2) % ringSize; ringCount -= 2; took = true;
    }
@@ -211,17 +213,26 @@ void decodeLoop(std::vector<std::string> list) {
  size_t next = 0;
  int failedInARow = 0;
  std::vector<float> chunk;
+ std::vector<std::string> history; // songs played, oldest first, for Back
+ std::string backTo;
  for (;;) {
+  std::string chosen;
   {
    std::lock_guard<std::mutex> l(lock);
    if (workerStop) return;
+   chosen.swap(playRequest);
   }
-  if (next >= order.size()) {
+  if (chosen.empty()) chosen.swap(backTo);
+  if (next >= order.size() || (!chosen.empty() && order.empty())) {
    std::string last = order.empty() ? "" : order.back();
    order = list;
    std::shuffle(order.begin(), order.end(), random);
    if (order.size() > 1 && order.front() == last) std::swap(order.front(), order.back()); // no song twice in a row
    next = 0;
+  }
+  if (!chosen.empty()) { // play it now; the shuffled order carries on after it
+   auto at = std::find(order.begin(), order.end(), chosen);
+   if (at != order.end()) next = size_t(at - order.begin());
   }
   Track track;
   const std::string& path = order[next++];
@@ -237,6 +248,8 @@ void decodeLoop(std::vector<std::string> list) {
    std::lock_guard<std::mutex> l(lock);
    nowPlayingName = std::filesystem::u8path(path).stem().u8string();
   }
+  history.push_back(path);
+  if (history.size() > 100) history.erase(history.begin());
   bool any = false, skipped = false;
   while (!skipped) {
    chunk.clear();
@@ -245,11 +258,17 @@ void decodeLoop(std::vector<std::string> list) {
    size_t done = 0;
    while (done < chunk.size()) {
     std::unique_lock<std::mutex> l(lock);
-    wake.wait(l, [] { return workerStop || skipRequest != 0 || ringCount + 2 <= ringSize; });
+    wake.wait(l, [] { return workerStop || skipRequest != 0 || !playRequest.empty() || ringCount + 2 <= ringSize; });
     if (workerStop) return;
+    if (!playRequest.empty()) { ringRead = ringCount = 0; skipped = true; break; } // the loop's top plays it
     if (skipRequest) {
      // Next or previous song: drop what is buffered so the change is heard at once.
-     if (skipRequest < 0) next = next >= 2 ? next - 2 : 0;
+     // Back: the song before this one (or this one again, from the start, when it was the first).
+     if (skipRequest < 0) {
+      if (history.size() >= 2) history.pop_back();
+      backTo = history.back();
+      history.pop_back(); // it goes back on when it plays
+     }
      skipRequest = 0;
      ringRead = ringCount = 0;
      skipped = true;
@@ -278,7 +297,7 @@ void stopWorker() {
  wake.notify_all();
  worker.join();
  std::lock_guard<std::mutex> l(lock);
- workerStop = false; ringRead = ringCount = 0; skipRequest = 0;
+ workerStop = false; ringRead = ringCount = 0; skipRequest = 0; playRequest.clear();
 }
 
 void startWorker() {
@@ -312,6 +331,10 @@ void openDevice() {
 }
 void closeDevice() { if (device) { SDL_CloseAudioDevice(device); device = 0; } }
 bool musicReady() { return musicOn && !playlist.empty(); }
+// Backstop for a program that ends without shutdown(): a std::thread still running when the
+// program exits ends it with an error, so the worker is stopped here. Defined after everything
+// stopWorker uses, so it is destroyed before them.
+struct StopAtExit { ~StopAtExit() { stopWorker(); } } stopAtExit;
 } // namespace
 
 void rescanMusic() { std::lock_guard<std::mutex> l(lock); musicPath.clear(); }
@@ -404,6 +427,27 @@ void skipSong(int direction) {
 
 std::string nowPlaying() { std::lock_guard<std::mutex> l(lock); return worker.joinable() ? nowPlayingName : std::string(); }
 
+void setMusicPaused(bool pause) { std::lock_guard<std::mutex> l(lock); userPaused = pause; }
+bool musicPaused() { std::lock_guard<std::mutex> l(lock); return userPaused; }
+
+std::vector<std::string> songNames(const std::string& musicFile) {
+ std::vector<std::string> names;
+ for (const auto& path : findMusic(musicFile)) names.push_back(std::filesystem::u8path(path).stem().u8string());
+ return names;
+}
+
+void playSong(const std::string& musicFile, size_t index) {
+ std::vector<std::string> found = findMusic(musicFile);
+ if (index >= found.size()) return;
+ {
+  std::lock_guard<std::mutex> l(lock);
+  if (!worker.joinable()) return;
+  playRequest = found[index];
+  userPaused = false;
+ }
+ wake.notify_all();
+}
+
 void mixInto(int16_t* stereo, size_t frames, unsigned outRate, float gain) {
  if (!stereo || !frames || outRate < 8000 || gain <= 0) return;
  bool took = false;
@@ -412,7 +456,7 @@ void mixInto(int16_t* stereo, size_t frames, unsigned outRate, float gain) {
   if (!inGame) return;
   const double step = double(rate) / double(outRate); // ring frames per game frame
   const float scale = 32767.f * gain * inGameGain;
-  for (size_t i = 0; i < frames && ringCount >= 4; ++i) {
+  for (size_t i = 0; i < frames && ringCount >= 4 && !userPaused; ++i) {
    size_t a = ringRead, b = (ringRead + 2) % ringSize;
    float f = float(mixPhase);
    float left = ring[a] * (1 - f) + ring[b] * f, right = ring[a + 1] * (1 - f) + ring[b + 1] * f;

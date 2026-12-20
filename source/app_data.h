@@ -68,7 +68,8 @@ struct AppSettings {
  // Settings > Sound
  bool uiSounds = false;        // menu sounds, made in code (ui_sound.h)
  int uiSoundVolume = 1;        // 0 low, 1 medium, 2 high
- bool music = false;           // background music: the player's own themes/music.wav
+ // Music tab (Settings > Sound before 0.5.31)
+ bool music = false;           // background music: the player's own songs in themes/music/
  int musicVolume = 1;
  bool musicInGame = false;     // keep the music playing in games, mixed into the game's sound
  int musicMix = 5;             // game / music balance, 0 (game only) .. 10 (music only); 5 both full

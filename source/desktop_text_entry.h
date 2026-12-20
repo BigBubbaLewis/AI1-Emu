@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT - AI1 Emu contributors, 2026.
 // Desktop stand-in for the Switch software keyboard: a typing box drawn over the
-// current screen in the app's theme. Enter (or controller A) accepts, Esc (or B)
-// cancels, Backspace deletes, Ctrl+V pastes. Used through keyboard.h's previewKeyboard.
+// current screen in the app's theme. Enter (or controller A, or clicking OK) accepts, Esc (or B,
+// clicking Cancel or right-clicking) cancels, Backspace deletes, Ctrl+V pastes. Used through keyboard.h's previewKeyboard.
 #pragma once
 #include <SDL.h>
 #include "desktop_input.h"
@@ -26,6 +26,7 @@ inline bool textEntry(ui::Painter& p, const std::function<void()>& drawBehind, c
  SDL_StartTextInput();
  SDL_FlushEvent(SDL_TEXTINPUT);
  uint32_t lastPad = desktop::controllerBits();
+ SDL_Rect okBox{}, cancelBox{}; // where the buttons were last drawn, for clicks
  while (!done) {
   SDL_Event e;
   while (SDL_PollEvent(&e)) {
@@ -39,6 +40,12 @@ inline bool textEntry(ui::Painter& p, const std::function<void()>& drawBehind, c
     else if (key == SDLK_v && (e.key.keysym.mod & KMOD_CTRL)) {
      if (char* clip = SDL_GetClipboardText()) { std::string add = clip; SDL_free(clip); for (char& c : add) if (c == '\n' || c == '\r') c = ' '; if (text.size() + add.size() <= maxLength) text += add; }
     }
+   }
+   if (e.type == SDL_MOUSEBUTTONDOWN && e.button.which != SDL_TOUCH_MOUSEID) {
+    SDL_Point at{e.button.x, e.button.y};
+    if (e.button.button == SDL_BUTTON_RIGHT || e.button.button == SDL_BUTTON_X1) done = true;
+    else if (e.button.button == SDL_BUTTON_LEFT && SDL_PointInRect(&at, &okBox)) accepted = done = true;
+    else if (e.button.button == SDL_BUTTON_LEFT && SDL_PointInRect(&at, &cancelBox)) done = true;
    }
    if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_CONTROLLERDEVICEREMOVED) desktop::openControllers();
   }
@@ -58,18 +65,21 @@ inline bool textEntry(ui::Painter& p, const std::function<void()>& drawBehind, c
   int shown = p.text(text.empty() ? std::string("Type here") : text, x + 52, y + 86, 20, text.empty() ? t.muted : t.text, ui::Bold, w - 104);
   if ((SDL_GetTicks() / 500) % 2 == 0) p.fill(x + 52 + (text.empty() ? 0 : shown) + 2, y + 84, 2, 28, t.acc);
   int bx = x + w - 32;
-  auto hint = [&](const std::string& padLabel, const std::string& label, bool primary) {
+  auto hint = [&](const std::string& padLabel, const std::string& label, bool primary) -> SDL_Rect {
    int lw = p.measure(label, 16, ui::Bold);
+   const int right = bx;
    bx -= lw;
    p.text(label, bx, y + h - 50, 16, t.text, ui::Bold);
    std::string key = ui::keyLabel(padLabel);
    int kw = key.size() > 1 ? std::max(30, p.measure(key, 14, ui::Heavy) + 16) : 30;
    bx -= kw + 9;
    p.button(padLabel, bx, y + h - 41, primary ? t.acc : t.btn, primary ? t.accText : t.btnText);
+   SDL_Rect box{bx - 8, y + h - 60, right - bx + 16, 52};
    bx -= 26;
+   return box;
   };
-  hint("B", "Cancel", false);
-  hint("A", "OK", true);
+  cancelBox = hint("B", "Cancel", false);
+  okBox = hint("A", "OK", true);
   SDL_RenderPresent(p.r);
   SDL_Delay(12);
  }

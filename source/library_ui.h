@@ -19,8 +19,8 @@
 #include <vector>
 
 struct LibraryUI {
- enum TabId { TabHome = 0, TabLibrary = 1, TabSettings = 2 };
- static constexpr int tabCount = 3;
+ enum TabId { TabHome = 0, TabLibrary = 1, TabMusic = 2, TabSettings = 3 };
+ static constexpr int tabCount = 4;
  enum Section { SecLibrary, SecGameplay, SecControls, SecThemes, SecSound, SecDisplay, SecUpdates, SecAwards, SecAbout, SectionCount };
  struct Command {
   enum Type { None, Launch, Quit, Search, Update, AddFolder, WifiGames, ForgetDevices, WifiSyncPc } type = None;
@@ -75,6 +75,12 @@ struct LibraryUI {
  int section = SecLibrary, settingRow = 0;
  bool sectionFocus = false;
  int themeCard = 0;
+ // Music tab: the song list or the controls column has the cursor; musicRow 0 is the
+ // Previous / Play / Next row (musicButton picks one), 1-4 the music settings.
+ bool musicList = false;
+ int musicRow = 0, musicButton = 1;
+ size_t songIndex = 0;
+ std::vector<std::string> songs; // the music folder's songs, by name (refreshed while the tab is open)
  std::vector<SDL_Rect> chipRects; // Library console filters as last drawn (empty rect = not visible)
 
  // Frontend-provided state
@@ -132,6 +138,7 @@ private:
  uint32_t repeatBits = 0;
  Uint64 repeatAt = 0;
  bool pointerDown = false, dragging = false;
+ float mouseX = 0; // where the mouse pointer last was (1280-wide UI units), for the wheel
  int dragZone = 0; // 1 grid, 2 shelf, 3 a slider being dragged
  struct SliderHit { SDL_Rect track{}; int steps = 10; std::function<void(int)> set; };
  std::vector<SliderHit> sliders; // drawn this frame
@@ -176,6 +183,10 @@ private:
  void moveHome(uint32_t down);
  void moveGrid(uint32_t down);
  void moveSettings(uint32_t down);
+ void moveMusic(uint32_t down);
+ void adjustMusic(int row, int d);
+ void musicControl(int button); // 0 previous, 1 play / pause, 2 next
+ void playSongAt(size_t index);
  void onHit(int x, int y, int w, int h, std::function<void()> action);
 
  void drawBackground();
@@ -192,6 +203,8 @@ private:
  std::vector<float> bigGrow, bigPos; // per-card focus animation; card x before scrolling
  void drawLibrary();
  void drawSettings();
+ void drawMusic();
+ Uint64 songsScanned = 0;
  void drawSection(int x, int y, int w, int h);
  void drawControls(int x, int y, int w, int h);
  void drawThemes(int x, int y, int w, int h);

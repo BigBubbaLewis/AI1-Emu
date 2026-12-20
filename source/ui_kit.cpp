@@ -478,6 +478,10 @@ IconDef define(Icon id) {
  case Icon::Undo: d.line({{8.5f, 5}, {4.5f, 9}, {8.5f, 13}}).seg(4.5f, 9, 14, 9).arc(14, 14, 5, -90, 90).seg(14, 19, 8, 19); break;
  case Icon::Keyboard: d.rect(3, 6.5f, 21, 17.5f).dot(7, 10, 1).dot(10.3f, 10, 1).dot(13.6f, 10, 1).dot(17, 10, 1).seg(8, 14, 16, 14); break;
  case Icon::Sort: d.seg(5, 7, 19, 7).seg(5, 12, 15, 12).seg(5, 17, 11, 17); break;
+ case Icon::Music: d.seg(9, 17, 9, 5.5f).seg(9, 5.5f, 19, 4).seg(19, 4, 19, 15.5f).dot(6.6f, 17.4f, 2.6f).dot(16.6f, 15.8f, 2.6f); break;
+ case Icon::Pause: d.line({{7, 6}, {10, 6}, {10, 18}, {7, 18}}, true, true).line({{14, 6}, {17, 6}, {17, 18}, {14, 18}}, true, true); break;
+ case Icon::Previous: d.line({{6, 6}, {8, 6}, {8, 18}, {6, 18}}, true, true).line({{18.5f, 6}, {9.5f, 12}, {18.5f, 18}}, true, true); break;
+ case Icon::Next: d.line({{16, 6}, {18, 6}, {18, 18}, {16, 18}}, true, true).line({{5.5f, 6}, {14.5f, 12}, {5.5f, 18}}, true, true); break;
  default: break;
  }
  return d;

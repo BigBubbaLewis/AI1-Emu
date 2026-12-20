@@ -13,6 +13,7 @@
 #include "keyboard.h"
 #include "lan_share.h"
 #include "library_ui.h"
+#include "ui_sound.h"
 #include "achievements.h"
 #include "platform_library.h"
 #include "runtime_paths.h"
@@ -875,7 +876,8 @@ int main(int argc, char** argv) {
     case 16: if (after(20)) { if (!save("menu-load")) return 3; session->update(0, pad::B); session->update(0, pad::B); session->toast("Saved to Slot 2"); next(); } break;
     case 17: if (after(20)) { if (!save("game-overlay")) return 3; session->finish(false); session.reset(); ui.reloadData(); ui.tab = LibraryUI::TabSettings; ui.section = LibraryUI::SecLibrary; ui.sectionFocus = true; ui.settingRow = 1; next(); } break;
 #ifdef RETROVERSE_WINDOWS_PREVIEW
-    case 18: if (after(25)) { if (!save("settings-library")) return 3; running = false; } break;
+    case 18: if (after(25)) { if (!save("settings-library")) return 3; ui.tab = LibraryUI::TabMusic; ui.musicList = true; ui.songIndex = 1; next(); } break;
+    case 19: if (after(40)) { if (!save("music")) return 3; running = false; } break;
 #endif
     }
    }
@@ -890,6 +892,7 @@ int main(int argc, char** argv) {
   SDL_DestroyTexture(gameTexture);
  }
  desktop::closeControllers();
+ uisound::shutdown(); // stops the music thread; one left running at exit ends the program with an error
  SDL_DestroyRenderer(r);
  SDL_DestroyWindow(w);
  SDL_Quit();

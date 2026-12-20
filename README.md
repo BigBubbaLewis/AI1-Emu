@@ -70,6 +70,10 @@ The app creates console folders at startup. The package's `PC-tools` folder is f
 2. Run `AI1Emu.exe` (Windows) or `./ai1emu` (Linux).
 3. Put games in `data\roms\<console>\` beside the app on Windows, or `~/.local/share/ai1emu/data/roms/<console>/` on Linux, or choose **Settings → Library → Add a game folder** to use a folder you already have.
 
+**Download very slow?** GitHub sends each download from one of several servers, and on some home connections one of them crawls (hours for a file that normally takes seconds). Cancel the download and start it again: it usually gets a fast server.
+
+**"Windows protected your PC":** Windows shows this blue screen (SmartScreen) the first time you open a program from the internet that isn't code-signed yet. AI1 Emu's Windows builds aren't signed yet. To open it anyway, click **More info**, then **Run anyway**. Or, before you extract the zip, right-click it, choose **Properties**, tick **Unblock** at the bottom and click **OK**. Then the warning doesn't appear at all. Either way it's needed only once per version. Download only from this repository's [Releases](https://github.com/BigBubbaLewis/AI1-Emu/releases) page, and check the zip against the release's `SHA256SUMS.txt` if you want to be sure it's the original.
+
 **Updating (0.5.30 and later):** **Settings → Updates → Check for updates** finds a newer Windows or Linux version among this repository's releases, downloads it, checks it against the release's `SHA256SUMS.txt` and installs it over the app, then restarts. The `data` folder (games, saves, settings) and the Azahar and Cemu settings folders are never replaced; the files an update replaces are kept in `update-previous`. No PC version has been published here with it yet, so for now it reports that you have the newest version. 0.5.28 and earlier: download the new version and keep your `data` folder.
 
 More about the PC versions, how they were tested and how to build them: [PC previews](docs/PC-PREVIEWS.md) and [DS, 3DS and more on PC](docs/DESKTOP-3DS.md).
@@ -137,6 +141,19 @@ Normal saves, save-state slots (with pictures), cheats and per-game settings liv
 ## Home Wi-Fi sync (in development)
 
 AI1 Emu on your PC can share its games and keep saves the same on your Switch, Android devices and other PCs over your home Wi-Fi, without accounts or a server. Games go both ways: each device gets the PC's games and sends the PC its own (0.5.30, host-tested only). Devices pair with a 6-digit code, and a replaced save is always kept as a backup. Tried once between a Windows PC and an Anbernic RG505; not yet with a Switch. How to set it up and its limits: [Home Wi-Fi sync](docs/WIFI-SYNC.md).
+
+## Coming in the next version (0.5.31, not released yet)
+
+These are in the code here but not yet in a downloadable release:
+
+<img src="docs/images/music.png" alt="The new Music tab: now playing, previous / pause / next, music settings and the song list" width="100%">
+
+*The Music tab, a real capture of the development build after 0.5.30 (its footer still reads v0.5.30) on Windows 11, taken 2026-12-19 with `AI1Emu.exe --capture` in the Night theme. The three songs are short silent test files.*
+
+- **Music tab** beside Home, Library and Settings: play and pause, skip, go back a song, choose any song from the list, and the music settings (moved here from Settings → Sound). On a controller: X plays or pauses, ZL / ZR go back or skip.
+- **Mouse everywhere in the menus on PC**: click the buttons on pop-up questions and the typing box, use the wheel in Settings, on Home and in the song list, and right-click (or the mouse's back button) to go back.
+- **Faster, sturdier PC updates**: if GitHub's download server crawls, the updater reconnects and carries on from where it stopped.
+- **Fix:** closing AI1 Emu while your music was playing ended it with an error (nothing was lost); it now stops the music first.
 
 ## New in the 0.5.30 preview
 

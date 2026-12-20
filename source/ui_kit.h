@@ -62,7 +62,7 @@ const char* fontFamilyName(int family);
 enum class Icon {
  Play, Save, Load, Rewind, FastForward, Cheat, Display, Pad, Camera, Restart, Power, Search, Star, StarOutline,
  Settings, Grid, Home, Palette, Update, Map, Info, Plus, Volume, Wifi, Clock, Check, Folder, Trash,
- Left, Right, Up, Down, Undo, Keyboard, Sort, Count
+ Left, Right, Up, Down, Undo, Keyboard, Sort, Music, Pause, Previous, Next, Count
 };
 
 enum Align { AlignLeft = 0, AlignCenter = 1, AlignRight = 2 };

@@ -75,7 +75,8 @@ static bool winGet(const std::string& url, std::string& body, long& status, std:
  if (stop) return true;
  DWORD never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
  WinHttpSetOption(request.h, WINHTTP_OPTION_REDIRECT_POLICY, &never, sizeof never);
- if (!WinHttpSendRequest(request.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(request.h, nullptr)) {
+ std::wstring range = options.resumeFrom ? L"Range: bytes=" + std::to_wstring(options.resumeFrom) + L"-" : std::wstring();
+ if (!WinHttpSendRequest(request.h, range.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : range.c_str(), range.empty() ? 0 : DWORD(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(request.h, nullptr)) {
   error = "request failed " + std::to_string(GetLastError());
   return false;
  }
@@ -95,6 +96,8 @@ static bool winGet(const std::string& url, std::string& body, long& status, std:
   return true;
  }
  char buffer[16384];
+ ULONGLONG windowStart = GetTickCount64();
+ size_t windowBytes = 0;
  for (;;) {
   if (stop) return true;
   DWORD got = 0;
@@ -102,7 +105,15 @@ static bool winGet(const std::string& url, std::string& body, long& status, std:
   if (!got) break;
   if (body.size() + got > limit) { error = "response too large"; return false; }
   body.append(buffer, got);
-  if (options.received) *options.received = body.size();
+  if (options.received) *options.received = options.resumeFrom + body.size();
+  if (options.minBytesPerSec) {
+   windowBytes += got;
+   ULONGLONG now = GetTickCount64(), spent = now - windowStart;
+   if (spent >= 10000) {
+    if (windowBytes * 1000 / spent < options.minBytesPerSec) { error = "too slow"; return false; }
+    windowStart = now; windowBytes = 0;
+   }
+  }
  }
  return true;
 }
@@ -112,7 +123,7 @@ bool httpsGet(const std::string& url, std::string& body, long& status, std::stri
  return httpsGet(url, body, status, error, stop, limit, HttpsOptions{});
 }
 bool httpsGet(const std::string& url, std::string& body, long& status, std::string& error, const std::atomic<bool>& stop, size_t limit, const HttpsOptions& options) {
- struct Sink { std::string* data; size_t limit; std::atomic<size_t>* received; } sink{&body, limit, options.received};
+ struct Sink { std::string* data; size_t limit; std::atomic<size_t>* received; size_t base; } sink{&body, limit, options.received, options.resumeFrom};
  CURL* curl = curl_easy_init();
  if (!curl) { error = "could not create request"; return false; }
  curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
@@ -129,6 +140,9 @@ bool httpsGet(const std::string& url, std::string& body, long& status, std::stri
  curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 8L);
  curl_easy_setopt(curl, CURLOPT_TIMEOUT, options.longTransfer ? 0L : 30L);
  if (options.longTransfer) { curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L); curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L); } // stalled for 30 s
+ if (options.minBytesPerSec) { curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, long(options.minBytesPerSec)); curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 10L); }
+ std::string range = options.resumeFrom ? std::to_string(options.resumeFrom) + "-" : std::string();
+ if (!range.empty()) curl_easy_setopt(curl, CURLOPT_RANGE, range.c_str());
  curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
  curl_easy_setopt(curl, CURLOPT_USERAGENT, "AI1Emu/" AI1EMU_VERSION);
  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, +[](char* data, size_t a, size_t b, void* p) -> size_t {
@@ -136,7 +150,7 @@ bool httpsGet(const std::string& url, std::string& body, long& status, std::stri
   size_t n = a * b;
   if (s.data->size() + n > s.limit) return 0;
   s.data->append(data, n);
-  if (s.received) *s.received = s.data->size();
+  if (s.received) *s.received = s.base + s.data->size();
   return n;
  });
  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
