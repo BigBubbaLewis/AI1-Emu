@@ -73,21 +73,51 @@ bool N64Video::present(unsigned w,unsigned h,bool bottomLeft,float aspect){
  int screenW=1280,screenH=720;SDL_GL_GetDrawableSize(window,&screenW,&screenH);if(!(aspect>0))aspect=float(w)/h;
  int outW=std::min(screenW,int(screenH*aspect)),outH=std::min(screenH,int(outW/aspect)),x=(screenW-outW)/2,y=(screenH-outH)/2;
  if(stretch&&!(w==1280&&h==720)){outW=screenW;outH=screenH;x=y=0;}
- if(!(w==1280&&h==720&&!bottomLeft)){lastW=w;lastH=h;lastBottomLeft=bottomLeft;viewX=float(x)/screenW;viewY=float(screenH-y-outH)/screenH;viewW=float(outW)/screenW;viewH=float(outH)/screenH;}
+ {lastW=w;lastH=h;lastBottomLeft=bottomLeft;viewX=float(x)/screenW;viewY=float(screenH-y-outH)/screenH;viewW=float(outW)/screenW;viewH=float(outH)/screenH;}
  BlitFramebuffer(0,bottomLeft?0:int(h),int(w),bottomLeft?int(h):0,x,y,x+outW,y+outH,GL_COLOR_BUFFER_BIT,GL_NEAREST);
- if(cornerFbo&&cornerArea.w>0&&!(w==1280&&h==720&&!bottomLeft)){ // speed overlay, not over menus and messages
+ if(cornerFbo&&cornerArea.w>0){ // speed overlay (menus and messages are shown by showMenu instead)
   float s=screenH/720.f;int left=int(cornerArea.x*s),top=screenH-int(cornerArea.y*s);
   BindFramebuffer(GL_READ_FRAMEBUFFER,cornerFbo); // the texture's first row is the box's top row
   BlitFramebuffer(0,0,cornerArea.w,cornerArea.h,left,top,left+int(cornerArea.w*s),top-int(cornerArea.h*s),GL_COLOR_BUFFER_BIT,GL_LINEAR);
  }
 #ifdef __ANDROID__
- if(touchShown&&!(w==1280&&h==720&&!bottomLeft))drawTouch(screenW,screenH); // menus draw their own
+ if(touchShown)drawTouch(screenW,screenH); // menus draw their own
 #endif
  BindFramebuffer(GL_READ_FRAMEBUFFER,read);BindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);glClearColor(clear[0],clear[1],clear[2],clear[3]);glColorMask(mask[0],mask[1],mask[2],mask[3]);if(scissor)glEnable(GL_SCISSOR_TEST);
  SDL_GL_SwapWindow(window);return true;
 }
-void N64Video::status(const char* message){if(!statusRenderer)return;coreStatus(statusRenderer,message);{PixelTransfer unpack(false);glBindTexture(GL_TEXTURE_2D,color);glPixelStorei(GL_UNPACK_ALIGNMENT,4);glTexSubImage2D(GL_TEXTURE_2D,0,0,0,1280,720,STATUS_UPLOAD,GL_UNSIGNED_BYTE,statusSurface->pixels);glBindTexture(GL_TEXTURE_2D,0);}present(1280,720,false,16.f/9.f);}
-void N64Video::showOverlay(){if(!statusRenderer)return;{PixelTransfer unpack(false);glBindTexture(GL_TEXTURE_2D,color);glPixelStorei(GL_UNPACK_ALIGNMENT,4);glTexSubImage2D(GL_TEXTURE_2D,0,0,0,1280,720,STATUS_UPLOAD,GL_UNSIGNED_BYTE,statusSurface->pixels);glBindTexture(GL_TEXTURE_2D,0);}bool keep=stretch;stretch=false;present(1280,720,false,16.f/9.f);stretch=keep;}
+// Menus and messages get their own texture. Writing them into the game's framebuffer left the
+// menu in the game picture (grabbed again, upside down, as the next menu's background), and
+// leaving the texture binding changed broke the emulator's state cache (Azahar drew nothing once
+// the menu closed). Every binding touched here is put back.
+bool N64Video::uploadMenu(){
+ if(!context||!statusSurface)return false;
+ GLint read=0,draw=0,texture=0;glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);glGetIntegerv(GL_TEXTURE_BINDING_2D,&texture);
+ if(!menuTexture){
+  glGenTextures(1,&menuTexture);glBindTexture(GL_TEXTURE_2D,menuTexture);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1280,720,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+  GenFramebuffers(1,&menuFbo);BindFramebuffer(GL_FRAMEBUFFER,menuFbo);FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,menuTexture,0);
+  bool ok=CheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+  BindFramebuffer(GL_READ_FRAMEBUFFER,read);BindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
+  if(!ok){DeleteFramebuffers(1,&menuFbo);glDeleteTextures(1,&menuTexture);menuFbo=menuTexture=0;glBindTexture(GL_TEXTURE_2D,texture);return false;}
+ }
+ {PixelTransfer unpack(false);glBindTexture(GL_TEXTURE_2D,menuTexture);glTexSubImage2D(GL_TEXTURE_2D,0,0,0,1280,720,STATUS_UPLOAD,GL_UNSIGNED_BYTE,statusSurface->pixels);}
+ glBindTexture(GL_TEXTURE_2D,texture);return true;
+}
+void N64Video::showMenu(){
+ if(!uploadMenu())return;
+ GLint read=0,draw=0;GLfloat clear[4];GLboolean mask[4];glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);glGetFloatv(GL_COLOR_CLEAR_VALUE,clear);glGetBooleanv(GL_COLOR_WRITEMASK,mask);bool scissor=glIsEnabled(GL_SCISSOR_TEST);
+ BindFramebuffer(GL_READ_FRAMEBUFFER,menuFbo);BindFramebuffer(GL_DRAW_FRAMEBUFFER,0);glDisable(GL_SCISSOR_TEST);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);
+ int screenW=1280,screenH=720;SDL_GL_GetDrawableSize(window,&screenW,&screenH);
+ int outW=std::min(screenW,screenH*16/9),outH=std::min(screenH,outW*9/16),x=(screenW-outW)/2,y=(screenH-outH)/2;
+ // Whole-number sizes stay sharp; any other size is smoothed rather than given uneven pixels.
+ bool exact=outW%1280==0&&outH%720==0;
+ BlitFramebuffer(0,720,1280,0,x,y,x+outW,y+outH,GL_COLOR_BUFFER_BIT,exact?GL_NEAREST:GL_LINEAR); // the texture's first row is the top
+ BindFramebuffer(GL_READ_FRAMEBUFFER,read);BindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);glClearColor(clear[0],clear[1],clear[2],clear[3]);glColorMask(mask[0],mask[1],mask[2],mask[3]);if(scissor)glEnable(GL_SCISSOR_TEST);
+ SDL_GL_SwapWindow(window);
+}
+void N64Video::status(const char* message){if(!statusRenderer)return;coreStatus(statusRenderer,message);showMenu();}
+void N64Video::showOverlay(){if(!statusRenderer)return;showMenu();}
 void N64Video::corner(const SDL_Rect& area){
  if(!context||!statusSurface)return;
  cornerArea=SDL_Rect{0,0,0,0};
@@ -159,11 +189,11 @@ bool N64Video::grab(std::vector<Uint32>& argb,int& w,int& h){
  return true;
 }
 void N64Video::close(){
- if(context){if(depth&&DeleteRenderbuffers)DeleteRenderbuffers(1,&depth);if(color)glDeleteTextures(1,&color);if(fbo&&DeleteFramebuffers)DeleteFramebuffers(1,&fbo);if(cornerTexture)glDeleteTextures(1,&cornerTexture);if(cornerFbo&&DeleteFramebuffers)DeleteFramebuffers(1,&cornerFbo);
+ if(context){if(depth&&DeleteRenderbuffers)DeleteRenderbuffers(1,&depth);if(color)glDeleteTextures(1,&color);if(fbo&&DeleteFramebuffers)DeleteFramebuffers(1,&fbo);if(cornerTexture)glDeleteTextures(1,&cornerTexture);if(cornerFbo&&DeleteFramebuffers)DeleteFramebuffers(1,&cornerFbo);if(menuTexture)glDeleteTextures(1,&menuTexture);if(menuFbo&&DeleteFramebuffers)DeleteFramebuffers(1,&menuFbo);
 #ifdef __ANDROID__
   if(touchTexture)glDeleteTextures(1,&touchTexture);if(touchVao)glDeleteVertexArrays(1,&touchVao);if(touchProgram)glDeleteProgram(touchProgram);touchTexture=touchVao=touchProgram=0;touchShown=false;
 #endif
  }
- fbo=color=depth=cornerFbo=cornerTexture=0;cornerArea=SDL_Rect{0,0,0,0};if(statusRenderer)SDL_DestroyRenderer(statusRenderer);if(statusSurface)SDL_FreeSurface(statusSurface);statusRenderer=nullptr;statusSurface=nullptr;
+ fbo=color=depth=cornerFbo=cornerTexture=menuFbo=menuTexture=0;cornerArea=SDL_Rect{0,0,0,0};if(statusRenderer)SDL_DestroyRenderer(statusRenderer);if(statusSurface)SDL_FreeSurface(statusSurface);statusRenderer=nullptr;statusSurface=nullptr;
  if(context)SDL_GL_DeleteContext(context);context=nullptr;if(window)SDL_DestroyWindow(window);window=nullptr;
 }

@@ -154,6 +154,7 @@ These are in the code here but not yet in a downloadable release:
 - **Mouse everywhere in the menus on PC**: click the buttons on pop-up questions and the typing box, use the wheel in Settings, on Home and in the song list, and right-click (or the mouse's back button) to go back.
 - **Faster, sturdier PC updates**: if GitHub's download server crawls, the updater reconnects and carries on from where it stopped.
 - **Fix:** closing AI1 Emu while your music was playing ended it with an error (nothing was lost); it now stops the music first.
+- **Fix: in-game menu over 3DS, N64 and PSP games on PC.** Pieces of the menu were left inside the game picture. After closing the menu they could show as a strip at the bottom, or as an upside-down copy in the next menu's background, and the game could stay black (sound and controls still working). The menu now has its own picture, and it is smoothed when the window isn't an exact multiple of 1280 x 720. Checked with Majora's Mask 3D on Windows 11, opening and closing the menu windowed and maximized.
 
 ## New in the 0.5.30 preview
 

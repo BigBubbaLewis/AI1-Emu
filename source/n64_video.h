@@ -46,7 +46,8 @@ private:
 #endif
  SDL_Window* window=nullptr;SDL_GLContext context=nullptr;
  SDL_Surface* statusSurface=nullptr;SDL_Renderer* statusRenderer=nullptr;
- GLuint fbo=0,color=0,depth=0,cornerFbo=0,cornerTexture=0;SDL_Rect cornerArea{0,0,0,0};
+ GLuint fbo=0,color=0,depth=0,cornerFbo=0,cornerTexture=0,menuFbo=0,menuTexture=0;
+ bool uploadMenu();void showMenu();SDL_Rect cornerArea{0,0,0,0};
  unsigned lastW=0,lastH=0;bool lastBottomLeft=true;
  PFNGLGENFRAMEBUFFERSPROC GenFramebuffers=nullptr;PFNGLBINDFRAMEBUFFERPROC BindFramebuffer=nullptr;
  PFNGLDELETEFRAMEBUFFERSPROC DeleteFramebuffers=nullptr;PFNGLCHECKFRAMEBUFFERSTATUSPROC CheckFramebufferStatus=nullptr;
