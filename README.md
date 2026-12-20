@@ -4,7 +4,7 @@
 
 <p align="center"><a href="#download">Download</a> · <a href="#install">Install</a> · <a href="#systems">Systems</a> · <a href="docs/IN-DEVELOPMENT.md">In development</a> · <a href="CONTRIBUTING.md">Contribute</a></p>
 
-<p align="center"><img alt="Switch stable 0.3.5" src="https://img.shields.io/badge/Switch_stable-0.3.5-2018ca"> <img alt="Switch preview 0.5.30" src="https://img.shields.io/badge/Switch_preview-0.5.30-e3fa3d"> <img alt="PC preview 0.5.30" src="https://img.shields.io/badge/Windows_%2F_Linux_preview-0.5.30-0b8f6a"> <img alt="Android in development" src="https://img.shields.io/badge/Android-in_development-777777"></p>
+<p align="center"><img alt="Switch stable 0.3.5" src="https://img.shields.io/badge/Switch_stable-0.3.5-2018ca"> <img alt="Switch preview 0.5.31" src="https://img.shields.io/badge/Switch_preview-0.5.31-e3fa3d"> <img alt="PC preview 0.5.31" src="https://img.shields.io/badge/Windows_%2F_Linux_preview-0.5.31-0b8f6a"> <img alt="Android in development" src="https://img.shields.io/badge/Android-in_development-777777"></p>
 
 AI1 Emu puts all your games in one place: a Home screen that picks up where you left off, a searchable library with box art and favourites, themes you can make your own, and an in-game menu with save slots, rewind, fast forward and cheats. Gameplay works offline. Bring your own legally obtained games.
 
@@ -31,13 +31,13 @@ These are real captures of development build 0.5.29 on Windows 11 (captured 2026
 | Platform | Version | Download | Status |
 | --- | --- | --- | --- |
 | Nintendo Switch | 0.3.5 stable | [Switch package](https://ai1emu-updates.freegamez.workers.dev/releases/0.3.5/AI1-Emu-v0.3.5-Switch-Package.zip) | The current stable release; the in-app updater offers this version |
-| Nintendo Switch | 0.5.30 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.30-preview) | Pre-release; not yet tried on a Switch (0.5.4 preview: [here](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.4-preview)) |
-| Windows 10/11 (64-bit) | 0.5.30 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.30-preview) | Pre-release; updates itself from here on |
-| Linux (x86_64) | 0.5.30 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.30-preview) | Pre-release; needs glibc 2.38 or newer and libcurl; built, not yet run |
+| Nintendo Switch | 0.5.31 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.31-preview) | Pre-release; not yet tried on a Switch (0.5.4 preview: [here](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.4-preview)) |
+| Windows 10/11 (64-bit) | 0.5.31 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.31-preview) | Pre-release; updates itself from here on |
+| Linux (x86_64) | 0.5.31 preview | [GitHub release](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.31-preview) | Pre-release; needs glibc 2.38 or newer and libcurl; built, not yet run |
 | Android | — | Not published yet | In development; needs signing with the release key before it is published |
-| Source | 0.5.30 | [Source archive](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.30-preview) (in the release) | Older source and packages (0.3.x, 0.4.0) are on the [download site](https://ai1emu-updates.freegamez.workers.dev/) |
+| Source | 0.5.31 | [Source archive](https://github.com/BigBubbaLewis/AI1-Emu/releases/tag/v0.5.31-preview) (in the release) | Older source and packages (0.3.x, 0.4.0) are on the [download site](https://ai1emu-updates.freegamez.workers.dev/) |
 
-Previews are for trying new things and may have bugs; the stable release is the safe choice on Switch. The 0.5.30 preview's features are mostly host-tested, not yet tried on devices: see [what's in it](docs/IN-DEVELOPMENT.md) and the [known issues](docs/KNOWN-ISSUES.md). New downloads for every platform are published in [this repository's Releases](https://github.com/BigBubbaLewis/AI1-Emu/releases); PC previews up to 0.5.28 stay in the archived [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases).
+Previews are for trying new things and may have bugs; the stable release is the safe choice on Switch. The 0.5.31 preview's features are mostly host-tested, not yet tried on devices: see [what's in it](docs/IN-DEVELOPMENT.md) and the [known issues](docs/KNOWN-ISSUES.md). New downloads for every platform are published in [this repository's Releases](https://github.com/BigBubbaLewis/AI1-Emu/releases); PC previews up to 0.5.28 stay in the archived [AI1-Emu-Linux repository](https://github.com/BigBubbaLewis/AI1-Emu-Linux/releases).
 
 ## Install
 
@@ -142,13 +142,13 @@ Normal saves, save-state slots (with pictures), cheats and per-game settings liv
 
 AI1 Emu on your PC can share its games and keep saves the same on your Switch, Android devices and other PCs over your home Wi-Fi, without accounts or a server. Games go both ways: each device gets the PC's games and sends the PC its own (0.5.30, host-tested only). Devices pair with a 6-digit code, and a replaced save is always kept as a backup. Tried once between a Windows PC and an Anbernic RG505; not yet with a Switch. How to set it up and its limits: [Home Wi-Fi sync](docs/WIFI-SYNC.md).
 
-## Coming in the next version (0.5.31, not released yet)
+## New in the 0.5.31 preview
 
-These are in the code here but not yet in a downloadable release:
+The newest preview, released 2026-12-19. Its changes since 0.5.30:
 
 <img src="docs/images/music.png" alt="The new Music tab: now playing, previous / pause / next, music settings and the song list" width="100%">
 
-*The Music tab, a real capture of the development build after 0.5.30 (its footer still reads v0.5.30) on Windows 11, taken 2026-12-19 with `AI1Emu.exe --capture` in the Night theme. The three songs are short silent test files.*
+*The Music tab, a real capture of the development build just before 0.5.31 (its footer still reads v0.5.30) on Windows 11, taken 2026-12-19 with `AI1Emu.exe --capture` in the Night theme. The three songs are short silent test files.*
 
 - **Music tab** beside Home, Library and Settings: play and pause, skip, go back a song, choose any song from the list, and the music settings (moved here from Settings → Sound). On a controller: X plays or pauses, ZL / ZR go back or skip.
 - **Mouse everywhere in the menus on PC**: click the buttons on pop-up questions and the typing box, use the wheel in Settings, on Home and in the song list, and right-click (or the mouse's back button) to go back.
@@ -156,7 +156,7 @@ These are in the code here but not yet in a downloadable release:
 - **Fix:** closing AI1 Emu while your music was playing ended it with an error (nothing was lost); it now stops the music first.
 - **Fix: in-game menu over 3DS, N64 and PSP games on PC.** Pieces of the menu were left inside the game picture. After closing the menu they could show as a strip at the bottom, or as an upside-down copy in the next menu's background, and the game could stay black (sound and controls still working). The menu now has its own picture, and it is smoothed when the window isn't an exact multiple of 1280 x 720. Checked with Majora's Mask 3D on Windows 11, opening and closing the menu windowed and maximized.
 
-## New in the 0.5.30 preview
+## New in the 0.5.30 preview (still in 0.5.31)
 
 - **Built-in 3DS on Windows**, with the full in-game menu (see Systems).
 - **Esc / Home button opens the game menu on PC** (see Controls).
